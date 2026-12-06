@@ -1,4 +1,5 @@
 /** @jsxImportSource react */
+import { Badge } from '#ui/components/ui/badge.tsx';
 import { Card, CardContent } from '#ui/components/ui/card.tsx';
 import {
   Empty,
@@ -58,6 +59,11 @@ export function ChannelsPage({ channels }: ChannelsPageProps) {
                       >
                         {channel.id}
                       </a>
+                      {channel.deadLettersFrom && (
+                        <Badge variant="outline" className="ml-2">
+                          Dead letter
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell>{channel.system ?? '—'}</TableCell>
                     <TableCell>{channel.bindings.join(', ') || '—'}</TableCell>

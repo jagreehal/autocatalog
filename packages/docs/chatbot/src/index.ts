@@ -390,11 +390,59 @@ export function rankPages(
   limit = 20,
 ): Array<ChatFound> {
   const words = queryWords(query);
+  const asked = query.trim().toLowerCase();
 
-  return fitting(pages, words, (matched) => matched > 0)
-    .sort((a, b) => b.matched - a.matched || b.score - a.score)
+  // A page named by the query is kept though its title and text use other words.
+  return pages
+    .flatMap((page) => {
+      const each = { page, ...fit(page, words), tier: nameTier(page, asked) };
+
+      return each.matched > 0 || each.tier < 4 ? [each] : [];
+    })
+    .sort(
+      (a, b) =>
+        a.tier - b.tier ||
+        b.matched - a.matched ||
+        b.score - a.score ||
+        a.page.title.length - b.page.title.length,
+    )
     .slice(0, limit)
     .map(({ page }) => found(page));
+}
+
+/**
+ * How closely a page's name is the query, 0 the closest: its title or id
+ * exactly, then the last segment of its id or address (`orders` for
+ * `kafka:shop/orders`), then a title that starts with the query, then one that
+ * holds it as a whole word. Any other match is 4.
+ */
+function nameTier(page: ChatPage, asked: string): number {
+  if (!asked) {
+    return 4;
+  }
+
+  const title = page.title.toLowerCase();
+
+  const names = [page.id, page.href.replace(/\/$/, '')].flatMap((name) =>
+    name === undefined ? [] : [name.toLowerCase()],
+  );
+
+  if (title === asked || names.includes(asked)) {
+    return 0;
+  }
+
+  if (names.some((name) => name.split(/[/:]/).at(-1) === asked)) {
+    return 1;
+  }
+
+  if (title.startsWith(asked)) {
+    return 2;
+  }
+
+  const at = title.indexOf(asked);
+  const edge = (index: number) => !/[\p{L}\p{N}]/u.test(title[index] ?? ' ');
+
+  return at >= 0 && edge(at - 1) && edge(at + asked.length) ? 3 : 4;
 }
 
 /** A source over pages held in memory, read by their address. */

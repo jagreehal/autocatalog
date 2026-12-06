@@ -156,7 +156,19 @@ export const designChannel: ChannelRow = {
   designHref: '/designs/payments/refunds-v2/',
 };
 
-export const channels: Array<ChannelRow> = [observedChannel, designChannel];
+export const deadLetterChannel: ChannelRow = {
+  id: 'payments.completed.dlq',
+  href: '/channels/payments.completed.dlq/',
+  system: 'Payments platform',
+  bindings: [],
+  source: 'observed',
+  deadLettersFrom: [
+    { id: 'payments.completed', href: '/channels/payments.completed/', kind: 'channel' },
+    { id: 'LedgerService', kind: 'consumer', maxAttempts: 5 },
+  ],
+};
+
+export const channels: Array<ChannelRow> = [observedChannel, designChannel, deadLetterChannel];
 
 export const documentedComponent: ComponentRow = {
   id: 'web-ui/order-summary',

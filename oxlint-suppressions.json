@@ -1122,7 +1122,7 @@
       "count": 1
     },
     "unicorn/no-array-sort": {
-      "count": 2
+      "count": 3
     },
     "unicorn/prefer-top-level-await": {
       "count": 1
@@ -1740,6 +1740,11 @@
     },
     "unicorn/prefer-top-level-await": {
       "count": 3
+    }
+  },
+  "packages/docs/astro/src/pages/404.astro": {
+    "no-undef": {
+      "count": 1
     }
   },
   "packages/docs/astro/src/pages/api-reference.astro": {
@@ -2794,7 +2799,7 @@
   },
   "packages/docs/astro/src/ui/pages/ChannelPage.tsx": {
     "jsx-a11y/prefer-tag-over-role": {
-      "count": 1
+      "count": 2
     },
     "typescript/explicit-module-boundary-types": {
       "count": 2

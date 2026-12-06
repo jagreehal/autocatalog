@@ -435,12 +435,22 @@ keeps the last good site.
 - `/components` lists every UI component teams publish, with its owner and a
   link into the team's tool. See [components](/docs/components).
 - `/channels` lists each queue and topic: the ones runtime evidence saw, with
-  their messaging system, and the channels designs draw. `/systems` lists the
+  their messaging system, and the channels designs draw. A channel page says
+  where the broker sends what it cannot deliver. A dead-letter channel is
+  marked in the list, and its page names the channels and consumers that send
+  to it, with the attempts each consumer makes, and how many deliveries runtime
+  snapshots saw land there and why. `/systems` lists the
   systems and external systems designs name, and each system a service in the
   resource graph says it is part of, with those services as its members. Each
   has its own page.
 - On an event's schema tree, each field lists the other events that carry the
-  same path and the consumers that read it.
+  same path and the consumers that read it. A map reads as `map<string, Price>`
+  and lists the fields of its values (`prices.*.amount`), and an object with
+  `additionalProperties: false` says it takes no other keys.
+- An address with nothing at it gets the site's 404 page. It names the address,
+  links the page it sat under (an event whose old version was removed links the
+  event), and lists the pages named like it. It lists only pages the reader may
+  open.
 - A draft, deprecated or superseded resource shows a banner above its body,
   and a deprecated one says since when. The home page counts what needs
   review, events with no producer or consumer, and resources with no owner;
@@ -1346,7 +1356,10 @@ globally, cannot be built: Astro cannot compile its components from there, and
 
 Every document, event, service and data model page has a Markdown twin at `<url>.md`. Its
 frontmatter adds `updated`, `source` and `url`, so an agent can cite who owns an
-answer and when it last changed. Each page's `<head>` links to its twin. Every
+answer and when it last changed. Each page's `<head>` links to its twin. On a
+site that renders per request, a request for the page itself with
+`Accept: text/markdown` gets the twin, so an agent needs no `.md` convention;
+a browser still gets HTML, and every such response says `Vary: Accept`. Every
 event publishes its contract at `schema.json` beside its page. `/llms.txt` lists
 documents and events together, and `/llms-full.txt` holds the full text of
 every document, event and data model. A decision, runbook or incident's twin

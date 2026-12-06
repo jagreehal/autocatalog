@@ -209,6 +209,43 @@ it('ranks pages with more of the words first, and finds one with any of them', (
   expect(rankPages(pages, 'how what')).toEqual([]);
 });
 
+it('finds a page named by the query when its title and text use other words', () => {
+  const ranked = rankPages(
+    [{ id: 'ledger', title: 'Accounting', href: '/services/ledger/', text: 'Balances' }],
+    'ledger',
+  );
+
+  expect(ranked.map((page) => page.href)).toEqual(['/services/ledger/']);
+});
+
+it('puts the page named by the query first, then shorter names', () => {
+  const ranked = rankPages(
+    [
+      {
+        title: 'SMS delivery failures',
+        href: '/runbooks/sms/',
+        text: 'outgoing-sms outgoing-sms outgoing-sms backs up when the gateway is down.',
+      },
+      { title: 'outgoing-sms-dlq', href: '/channels/outgoing-sms-dlq/', text: 'outgoing-sms' },
+      {
+        title: 'persistent://tenant/ns/outgoing-sms',
+        id: 'kafka:tenant/ns/outgoing-sms',
+        href: '/channels/persistent-outgoing-sms/',
+        text: 'The topic.',
+      },
+      { title: 'Outgoing SMS', href: '/events/outgoing-sms/', text: 'Sent to the gateway.' },
+    ],
+    'outgoing-sms',
+  );
+
+  expect(ranked.map((found) => found.href)).toEqual([
+    '/events/outgoing-sms/',
+    '/channels/persistent-outgoing-sms/',
+    '/channels/outgoing-sms-dlq/',
+    '/runbooks/sms/',
+  ]);
+});
+
 it('lists a page by its summary, or by its words without markup', () => {
   const results = rankPages(
     [

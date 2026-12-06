@@ -1,0 +1,101 @@
+---
+// The page for an address with nothing at it. It names the address the reader
+// tried and, in the browser, the pages they most likely meant: the one the
+// address sat under, and those named like it. A site's own 404 replaces it.
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { docsCatalog } from '../catalog';
+import { chatPages } from '../chat';
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const { canRead } = Astro.locals;
+
+// Only what this reader may open: a page built ahead shows what a signed-out reader may.
+const pages = chatPages(await docsCatalog(), base)
+  .filter((page) => !canRead || page.id === undefined || canRead({ id: page.id }))
+  .map(({ title, href }) => ({ title, href }));
+
+// A title is the site's text: `<` is escaped so none can close the script.
+const data = JSON.stringify(pages).replaceAll('<', String.raw`\u003c`);
+---
+
+<StarlightPage frontmatter={{ title: 'Page not found', tableOfContents: false, pagefind: false }}>
+  <p>There is no page at <code data-not-found-path></code>.</p>
+  <div data-not-found-help hidden>
+    <p data-not-found-closest hidden>
+      It may have moved or been removed. The page it was part of is <a href=""></a>.
+    </p>
+    <div data-not-found-matches hidden>
+      <h2>Pages with a similar name</h2>
+      <ul></ul>
+    </div>
+  </div>
+  <p><a href={base}>Go to the home page</a>, or search for what you were looking for.</p>
+  <script type="application/json" id="autocatalog-not-found" data-base={base} set:html={data} />
+</StarlightPage>
+
+<script>
+  import { notFoundHelp } from '../not-found';
+  import type { NotFoundPage } from '../not-found';
+
+  const source = document.getElementById('autocatalog-not-found');
+
+  // SAFETY: the page writes this JSON itself, from the catalog's pages, above.
+  const pages = JSON.parse(source?.textContent ?? '[]') as Array<NotFoundPage>;
+
+  const help = notFoundHelp(location.pathname, pages, source?.dataset.base ?? '/');
+
+  const path = document.querySelector('[data-not-found-path]');
+
+  if (path) {
+    try {
+      path.textContent = decodeURI(location.pathname);
+    } catch {
+      path.textContent = location.pathname;
+    }
+  }
+
+  const closest = document.querySelector<HTMLElement>('[data-not-found-closest]');
+  const link = closest?.querySelector('a');
+
+  if (help.closest && closest && link) {
+    link.href = help.closest.href;
+    link.textContent = help.closest.title;
+    closest.hidden = false;
+  }
+
+  const matches = document.querySelector<HTMLElement>('[data-not-found-matches]');
+  const list = matches?.querySelector('ul');
+
+  if (help.matches.length > 0 && matches && list) {
+    // Two pages can share a title, such as two versions of an API: their addresses tell them apart.
+    const titles = help.matches.map((page) => page.title);
+    const shared = new Set(titles.filter((title, index) => titles.indexOf(title) !== index));
+
+    list.replaceChildren(
+      ...help.matches.map((page) => {
+        const item = document.createElement('li');
+        const anchor = document.createElement('a');
+
+        anchor.href = page.href;
+        anchor.textContent = page.title;
+        item.append(anchor);
+
+        if (shared.has(page.title)) {
+          const where = document.createElement('code');
+
+          where.textContent = page.href;
+          item.append(' ', where);
+        }
+
+        return item;
+      }),
+    );
+    matches.hidden = false;
+  }
+
+  const wrapper = document.querySelector<HTMLElement>('[data-not-found-help]');
+
+  if (wrapper && (help.closest || help.matches.length > 0)) {
+    wrapper.hidden = false;
+  }
+</script>

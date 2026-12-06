@@ -44,6 +44,8 @@ const schemaNode = z
     description: optional(z.string()),
     properties: optional(jsonObjectSchema),
     required: optional(z.array(z.string())),
+    // A schema for every other key (a map), or `false` when there are none.
+    additionalProperties: optional(z.union([z.boolean(), jsonObjectSchema])),
   })
   // Anything that is not an object, such as the boolean schema `true`, says
   // nothing this tree shows.
@@ -64,6 +66,12 @@ function typeOf(s: SchemaNode): string {
 
   if (type === 'array' && s.items) {
     return `${typeOf(schemaNode.parse(s.items))}[]`;
+  }
+
+  const value = mapValue(s);
+
+  if (value && !s.properties && (type === '' || type === 'object')) {
+    return `map<string, ${typeOf(value)}>`;
   }
 
   if (s.oneOf || s.anyOf) {
@@ -128,6 +136,10 @@ function constraints(s: SchemaNode): Array<string> {
     out.push(`default ${JSON.stringify(s.default)}`);
   }
 
+  if (s.additionalProperties === false) {
+    out.push('no other keys');
+  }
+
   return out;
 }
 
@@ -149,9 +161,21 @@ function variantLabel(variant: SchemaNode, index: number): string {
   return `option ${index + 1}`;
 }
 
+/** The schema every other key's value follows, when the object is a map. */
+function mapValue(s: SchemaNode): SchemaNode | null {
+  const value = jsonObjectSchema.safeParse(s.additionalProperties);
+
+  return value.success ? schemaNode.parse(value.data) : null;
+}
+
+/** The row a map's other keys get beside its named properties. */
+const OTHER_KEYS = '[key: string]';
+
 interface Children {
   entries: Array<[string, SchemaNode]>;
   required: Array<string>;
+  /** Added to each child's path: `.*` for the values of a map. */
+  segment?: string;
 }
 
 // A variant usually leans on the fields declared beside `oneOf`, so each one is
@@ -180,15 +204,31 @@ function childrenOf(s: SchemaNode): Children | null {
     };
   }
 
-  return s.properties
-    ? {
-        entries: Object.entries(s.properties).map(([key, value]): [string, SchemaNode] => [
+  const value = mapValue(s);
+
+  if (s.properties) {
+    return {
+      entries: [
+        ...Object.entries(s.properties).map(([key, value]): [string, SchemaNode] => [
           key,
           schemaNode.parse(value),
         ]),
-        required: s.required ?? [],
-      }
-    : null;
+        ...(value ? [[OTHER_KEYS, value] satisfies [string, SchemaNode]] : []),
+      ],
+      required: s.required ?? [],
+    };
+  }
+
+  return value ? mapChildren(value) : null;
+}
+
+// A map shows its values' fields directly, as an array shows its items'.
+function mapChildren(value: SchemaNode): Children | null {
+  const items = value.type === 'array' && value.items ? schemaNode.parse(value.items) : null;
+  const values = childrenOf(value) ?? (items ? childrenOf(items) : null);
+  const segment = items ? '.*[]' : '.*';
+
+  return values ? { ...values, segment: `${segment}${values.segment ?? ''}` } : null;
 }
 
 /** One property as the tree draws it. `id` is its position, `0.2.1`: a descendant's id starts with its ancestor's. */
@@ -228,7 +268,11 @@ function buildChildren(
   }
 
   const required = new Set(own.required);
-  const childPrefix = underArray ? (pathPrefix ? `${pathPrefix}[]` : '') : pathPrefix;
+
+  const arrayPrefix = underArray ? (pathPrefix ? `${pathPrefix}[]` : '') : pathPrefix;
+
+  // A map's values sit one segment down: `prices.*.amount`, or `*.amount` at the root.
+  const childPrefix = `${arrayPrefix}${own.segment ?? ''}`.replace(/^\./, '');
 
   return own.entries.map(([key, child], index) =>
     buildNode(key, child, required.has(key), `${idPrefix}${index}`, depth, childPrefix),
@@ -243,7 +287,9 @@ function buildNode(
   depth: number,
   pathPrefix: string,
 ): PropNode {
-  const path = pathPrefix ? `${pathPrefix}.${name}` : name;
+  const key = name === OTHER_KEYS ? '*' : name;
+
+  const path = pathPrefix ? `${pathPrefix}.${key}` : key;
   const array = node.type === 'array';
 
   return {

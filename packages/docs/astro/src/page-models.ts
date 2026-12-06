@@ -27,7 +27,7 @@ import type {
 import { attentionSnapshot } from './attention';
 import type { CatalogProvenance } from './ui/pages/HomeBlock';
 import { domainTitle } from './sidebar';
-import { buildChannels } from './channels';
+import { buildChannels, observedDeadLetters } from './channels';
 import { fieldsByPath, withFieldLineage } from './field-lineage';
 import { statusBanners } from './resource-status';
 import { buildSystems, catalogSystemRows } from './systems';
@@ -420,11 +420,20 @@ export function channelsPageProps(catalog: DocsCatalog, base: string) {
 }
 
 export function channelPageProps(catalog: DocsCatalog, id: string, base: string) {
-  const channel = buildChannels(catalog.graph, catalog.designs, base).find(
-    (entry) => entry.id === id,
+  const channels = buildChannels(catalog.graph, catalog.designs, base);
+  const channel = channels.find((entry) => entry.id === id);
+
+  if (!channel) {
+    return null;
+  }
+
+  const deadLettered = observedDeadLetters(
+    catalog.events.map((entry) => entry.event.frontmatter.observed),
+    channel.id,
+    channels,
   );
 
-  return channel ? { channel } : null;
+  return { channel, ...(deadLettered && { deadLettered }) };
 }
 
 /** Every component in the catalog, with its owner's page when it has one. */
