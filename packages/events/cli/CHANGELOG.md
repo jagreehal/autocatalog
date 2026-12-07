@@ -1,5 +1,11 @@
 # autocatalog-cli
 
+## 0.15.1
+
+### Patch Changes
+
+- 9f07c2f: `/autocatalog-start` reads a repository and hands off to the skill for its setup: docs, events, one of many repositories, or a public site. The quick start opens with the same choice, and the storefront, public-api and event-storming examples are live on the docs site.
+
 ## 0.15.0
 
 ### Minor Changes
