@@ -1,5 +1,22 @@
 # autocatalog-docs-astro
 
+## 0.19.0
+
+### Minor Changes
+
+- 8be0075: Readers and agents land on the page they want.
+
+  - The schema tree reads maps as `map<string, Price>` and lists their values' fields at paths such as `prices.*.amount`.
+  - Search ranks the page the query names first, then pages whose address ends with it.
+  - Channel pages show where dead letters go, who sends them, and what runtime snapshots saw land.
+  - A server-rendered site answers `Accept: text/markdown` with the page's Markdown at the same address.
+  - The 404 page links the page a missing address sat under and lists pages with similar names.
+
+### Patch Changes
+
+- Updated dependencies [8be0075]
+  - autocatalog-chatbot@0.2.0
+
 ## 0.18.0
 
 ### Minor Changes
