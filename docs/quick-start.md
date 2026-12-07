@@ -9,6 +9,19 @@ related:
   - docs/events/zod
 ---
 
+## Choose your setup
+
+| You have                                    | Start with                                                                                        | Example                                                                                                                                                                                                                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Markdown docs in one repository             | `npx autocatalog site . --dev`                                                                    | [event-storming](https://jagreehal.github.io/autocatalog/examples/event-storming/) · [source](https://github.com/jagreehal/autocatalog/tree/main/examples/event-storming)                                                                                 |
+| Docs for the public, or behind sign-in      | `autocatalog.site.json`; see [the company site](/docs/site)                                       | [public-api](https://jagreehal.github.io/autocatalog/examples/public-api/) · [source](https://github.com/jagreehal/autocatalog/tree/main/examples/public-api); sign-in: [source](https://github.com/jagreehal/autocatalog/tree/main/examples/help-centre) |
+| Event contracts or models in one repository | `npx autocatalog site . --dev`, or [commit a catalog](#contracts-somewhere-else-commit-a-catalog) | [storefront](https://jagreehal.github.io/autocatalog/examples/storefront/) · [source](https://github.com/jagreehal/autocatalog/tree/main/examples/storefront)                                                                                             |
+| Many repositories and one company site      | [Federation](/docs/federation)                                                                    | [storefront](https://jagreehal.github.io/autocatalog/examples/storefront/), eight team repositories in one site · [source](https://github.com/jagreehal/autocatalog/tree/main/examples/federation)                                                        |
+
+With an agent, `/autocatalog-start` reads the repository and picks the row for you.
+
+## One repository
+
 Put event contracts in `contracts/` (JSON Schema, OpenAPI, Avro or protobuf) and
 markdown in `docs/`. Then, from the repository root:
 

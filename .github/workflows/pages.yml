@@ -29,7 +29,10 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
 
       # Builds the site and the packages it and the check run from.
-      - run: pnpm turbo run build --filter=autocatalog-site...
+      - run: pnpm turbo run build --filter=autocatalog-site... --filter=autocatalog-cli...
+
+      # The static examples, live at /autocatalog/examples/<name>/.
+      - run: pnpm build:examples
 
       # The same check any repository enrolled in the convention runs, against
       # this repository's own docs/.

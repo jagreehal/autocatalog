@@ -38,6 +38,7 @@
     "verify:frameworks": "node scripts/verify-frameworks.mjs",
     "verify:delivery": "node scripts/verify-delivery.mjs",
     "verify:federation": "node scripts/verify-federation.mjs",
+    "build:examples": "node scripts/build-example-sites.mjs",
     "smoke:pack": "bash scripts/pack-smoke.sh",
     "experiment": "pnpm -s build && node experiments/run.mjs",
     "experiments": "pnpm -s build && node experiments/run.mjs",
