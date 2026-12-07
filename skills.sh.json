@@ -3,6 +3,11 @@
   "notGrouped": "bottom",
   "groupings": [
     {
+      "title": "Start",
+      "description": "Pick the setup that fits a repository and hand off to the skill that builds it.",
+      "skills": ["autocatalog-start"]
+    },
+    {
       "title": "Events",
       "description": "Skills for scanning a codebase into an event catalog and checking who a schema change breaks.",
       "skills": [

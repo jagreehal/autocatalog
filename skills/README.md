@@ -6,6 +6,9 @@ An agent writing documentation is fast and confident, which is exactly the probl
 
 ## Bundled skills
 
+Not sure where to begin? Start with `/autocatalog-start`. It reads the repository and hands off to the skill below that fits.
+
+- [`autocatalog-start`](./autocatalog-start/SKILL.md) — pick the setup that fits the repository (docs, events, one of many repositories, a public site) and hand off to its skill
 - [`autocatalog-docs`](./autocatalog-docs/SKILL.md) — write or update documentation from source, in the repository that owns the code, against the committed frontmatter contract
 - [`autocatalog-docs-enroll`](./autocatalog-docs-enroll/SKILL.md) — join a repository to the company index, or stand that index up for the first time
 - [`autocatalog-storm`](./autocatalog-storm/SKILL.md) — storm a business process from its code into an EventStorming board, raising every undecided failure as a finding
