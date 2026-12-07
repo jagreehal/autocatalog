@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { stringify } from 'devalue';
 import path from 'node:path';
@@ -561,8 +562,20 @@ export default function autocatalogDocs(opts: AutocatalogDocsOptions = {}): Star
             ? []
             : domainSidebar(catalog, catalogPages, { apiLabel: effective.apiReferenceLabel });
 
+        // The catalog's 404 replaces Starlight's, unless the site brings its own.
+        const ownNotFound =
+          config.disable404Route === true ||
+          ['404.astro', '404.md', '404.mdx'].some((file) =>
+            fs.existsSync(new URL(`pages/${file}`, astroConfig.srcDir)),
+          ) ||
+          (process.env.AUTOCATALOG_DOCS_PAGES !== undefined &&
+            ownPageRoutes(process.env.AUTOCATALOG_DOCS_PAGES).some(
+              ([pattern]) => pattern === '/404',
+            ));
+
         updateConfig({
           ...(favicon && { favicon }),
+          ...(!ownNotFound && { disable404Route: true }),
           // Starlight draws asides and heading links only in the folders it is told about.
           markdown: {
             ...config.markdown,
@@ -730,6 +743,14 @@ export default function autocatalogDocs(opts: AutocatalogDocsOptions = {}): Star
                 },
               });
 
+              // First, so the twin it rewrites to passes every check the page does.
+              if (config.prerender === false) {
+                addMiddleware({
+                  entrypoint: fileURLToPath(new URL('./markdown-middleware.ts', import.meta.url)),
+                  order: 'pre',
+                });
+              }
+
               // Before the site's own middleware, which can read `locals.reader`.
               if (access) {
                 addMiddleware({
@@ -750,6 +771,7 @@ export default function autocatalogDocs(opts: AutocatalogDocsOptions = {}): Star
                 [access?.denied === 'teaser', '/no-access', './pages/no-access.astro'],
                 [chat !== undefined, '/api/chat', './pages/chat.ts'],
                 [servesMcp, '/mcp', './pages/mcp.ts'],
+                [!ownNotFound, '/404', './pages/404.astro'],
               ];
 
               for (const [wanted, pattern, file] of routes) {

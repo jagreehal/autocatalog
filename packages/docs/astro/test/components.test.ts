@@ -351,6 +351,86 @@ describe('SchemaTree states', () => {
   const renderTree = (schema: JsonObject) =>
     Promise.resolve(render(SchemaTree, { nodes: schemaTree(schema) }));
 
+  it('names a map by its value type and shows the fields of its values', () => {
+    const [prices, labels, totals, closed] = schemaTree({
+      type: 'object',
+      properties: {
+        prices: {
+          type: 'object',
+          additionalProperties: {
+            type: 'object',
+            required: ['amount'],
+            properties: { amount: { type: 'integer' } },
+          },
+        },
+        labels: { type: 'object', additionalProperties: { type: 'string' } },
+        totals: {
+          type: 'object',
+          properties: { currency: { type: 'string' } },
+          additionalProperties: { type: 'number' },
+        },
+        closed: {
+          type: 'object',
+          properties: { id: { type: 'string' } },
+          additionalProperties: false,
+        },
+      },
+    });
+
+    expect(prices).toMatchObject({ type: 'map<string, object>' });
+    expect(prices?.children).toEqual([
+      expect.objectContaining({ name: 'amount', path: 'prices.*.amount', required: true }),
+    ]);
+    expect(labels).toMatchObject({ type: 'map<string, string>', children: null });
+    expect(totals?.type).toBe('object');
+    expect(totals?.children?.map((child) => [child.name, child.path, child.type])).toEqual([
+      ['currency', 'totals.currency', 'string'],
+      ['[key: string]', 'totals.*', 'number'],
+    ]);
+    expect(closed?.facts).toContain('no other keys');
+  });
+
+  it('reads maps inside arrays and at the root', () => {
+    const [lines] = schemaTree({
+      type: 'object',
+      properties: {
+        lines: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: { type: 'object', properties: { sku: { type: 'string' } } },
+          },
+        },
+      },
+    });
+
+    expect(lines?.type).toBe('map<string, object>[]');
+    expect(lines?.children?.[0]?.path).toBe('lines[].*.sku');
+
+    const root = schemaTree({
+      type: 'object',
+      additionalProperties: { type: 'object', properties: { sku: { type: 'string' } } },
+    });
+
+    expect(root.map((node) => node.path)).toEqual(['*.sku']);
+
+    const [groups] = schemaTree({
+      type: 'object',
+      properties: {
+        groups: {
+          type: 'object',
+          additionalProperties: {
+            type: 'array',
+            items: { type: 'object', properties: { sku: { type: 'string' } } },
+          },
+        },
+      },
+    });
+
+    expect(groups?.type).toBe('map<string, object[]>');
+    expect(groups?.children?.map((child) => child.path)).toEqual(['groups.*[].sku']);
+  });
+
   it('marks required fields and shows the constraints a consumer has to honour', async () => {
     const html = await renderTree({
       type: 'object',

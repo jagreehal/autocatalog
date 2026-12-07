@@ -1,4 +1,5 @@
-import type { ResourceGraph } from 'autocatalog-core';
+import { deadLetterOf } from 'autocatalog-core';
+import type { EventFrontmatter, ResourceGraph } from 'autocatalog-core';
 import { z } from 'zod';
 import { catalogHref } from './view';
 
@@ -11,6 +12,21 @@ export interface ChannelRow {
   bindings: Array<string>;
   source: 'observed' | 'design';
   designHref?: string | undefined;
+  /** Where the broker sends what this channel cannot deliver. */
+  deadLettersTo?: Array<ChannelLink> | undefined;
+  /** What sends its undeliverable messages here: channels, and consumers that declare it. */
+  deadLettersFrom?: Array<DeadLetterSource> | undefined;
+}
+
+export interface ChannelLink {
+  id: string;
+  href?: string | undefined;
+}
+
+export interface DeadLetterSource extends ChannelLink {
+  kind: 'channel' | 'consumer';
+  /** Attempts the consumer makes before it gives up, when it declares them. */
+  maxAttempts?: number | undefined;
 }
 
 interface DesignChannelSource {
@@ -48,8 +64,9 @@ export function buildChannels(
     const bindings = graph.relationships
       .filter(
         (edge) =>
-          (edge.to.kind === 'queue' && queueKey(edge.to) === key) ||
-          (edge.from.kind === 'queue' && queueKey(edge.from) === key),
+          edge.type !== 'deadLettersTo' &&
+          ((edge.to.kind === 'queue' && queueKey(edge.to) === key) ||
+            (edge.from.kind === 'queue' && queueKey(edge.from) === key)),
       )
       .map((edge) => {
         const other = edge.from.kind === 'queue' ? edge.to : edge.from;
@@ -95,7 +112,74 @@ export function buildChannels(
     }
   }
 
+  linkDeadLetters(graph, byId);
+
   return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** The one channel whose name without its system is `name`; none when several systems share it. */
+function onlyNamed<T extends ChannelLink>(rows: Array<T>, name: string): T | undefined {
+  const named = rows.filter((row) => row.id.split(':').at(-1) === name);
+
+  return named.length === 1 ? named[0] : undefined;
+}
+
+/** A list with `entry` added, unless one of the same id is already there. */
+const withEntry = <T extends ChannelLink>(list: Array<T> | undefined, entry: T): Array<T> =>
+  list !== undefined && list.some((each) => each.id === entry.id) ? list : [...(list ?? []), entry];
+
+/**
+ * Joins each channel to where its dead letters go and where its own come from:
+ * the broker's `deadLettersTo` edges, and the dead-letter queues consumers
+ * declare in `autocatalog.consumes.json`, which name a queue without its system.
+ */
+function linkDeadLetters(graph: ResourceGraph, byId: Map<string, ChannelRow>): void {
+  for (const edge of graph.relationships) {
+    // RabbitMQ dead-letters to an exchange; other brokers to a queue.
+    if (edge.type === 'deadLettersTo') {
+      linkBrokerDeadLetters(byId, queueKey(edge.from), queueKey(edge.to));
+      continue;
+    }
+
+    const declared = edge.type === 'consumes' ? deadLetterOf(edge) : undefined;
+
+    if (declared) {
+      linkDeclaredDeadLetters(byId, edge.to.id, declared);
+    }
+  }
+}
+
+function linkBrokerDeadLetters(byId: Map<string, ChannelRow>, from: string, to: string): void {
+  const source = byId.get(from);
+  const target = byId.get(to);
+
+  if (source) {
+    source.deadLettersTo = withEntry(source.deadLettersTo, { id: to, href: target?.href });
+  }
+
+  if (target) {
+    target.deadLettersFrom = withEntry(target.deadLettersFrom, {
+      id: from,
+      href: source?.href,
+      kind: 'channel',
+    });
+  }
+}
+
+function linkDeclaredDeadLetters(
+  byId: Map<string, ChannelRow>,
+  consumer: string,
+  declared: { queue: string; maxAttempts?: number | undefined },
+): void {
+  const target = byId.get(declared.queue) ?? onlyNamed([...byId.values()], declared.queue);
+
+  if (target) {
+    target.deadLettersFrom = withEntry(target.deadLettersFrom, {
+      id: consumer,
+      kind: 'consumer',
+      maxAttempts: declared.maxAttempts,
+    });
+  }
 }
 
 /**
@@ -116,6 +200,67 @@ export function channelPath(id: string): string | undefined {
 
 /** A channel page's path below `channels/`, or the list itself when it has none. */
 const pagePath = (segment: string | undefined) => (segment ? `${segment}/` : '');
+
+/** What the runtime snapshots saw land in one dead-letter channel. */
+export interface ObservedDeadLetters {
+  count: number;
+  /** Why, most common first. */
+  reasons: Array<{ reason: string; count: number }>;
+  /** When the newest snapshot that counted them was taken. */
+  generatedAt: string;
+}
+
+/** The names a snapshot may give a channel: its id, and its name without the system when no other system shares it. */
+function namesOf(channelId: string, channels: Array<ChannelLink>): Set<string> {
+  const short = channelId.split(':').at(-1) ?? channelId;
+
+  return new Set(onlyNamed(channels, short)?.id === channelId ? [channelId, short] : [channelId]);
+}
+
+/**
+ * The deliveries snapshots report as dead-lettered into this channel, from
+ * every event's consumer outcomes. A reason names its queue without the
+ * system, as a consumer declares it, so it counts only when no other system
+ * has a channel of that name.
+ */
+export function observedDeadLetters(
+  observations: Array<
+    Pick<NonNullable<EventFrontmatter['observed']>, 'snapshot' | 'consumerOutcomes'> | undefined
+  >,
+  channelId: string,
+  channels: Array<ChannelLink>,
+): ObservedDeadLetters | undefined {
+  const named = namesOf(channelId, channels);
+
+  const reasons = new Map<string, number>();
+  let generatedAt = '';
+
+  for (const observed of observations) {
+    const landed = (observed?.consumerOutcomes ?? [])
+      .flatMap((outcome) => outcome.deadLetterReasons ?? [])
+      .filter((reason) => reason.queue !== undefined && named.has(reason.queue));
+
+    for (const reason of landed) {
+      reasons.set(reason.reason, (reasons.get(reason.reason) ?? 0) + reason.count);
+    }
+
+    if (observed && landed.length > 0 && observed.snapshot.generatedAt > generatedAt) {
+      generatedAt = observed.snapshot.generatedAt;
+    }
+  }
+
+  if (reasons.size === 0) {
+    return undefined;
+  }
+
+  const sorted = [...reasons].map(([reason, count]) => ({ reason, count }));
+
+  return {
+    count: sorted.reduce((sum, each) => sum + each.count, 0),
+    reasons: sorted.sort((a, b) => b.count - a.count),
+    generatedAt,
+  };
+}
 
 export function channelById(channels: Array<ChannelRow>, id: string): ChannelRow | undefined {
   return channels.find((channel) => channel.id === id);

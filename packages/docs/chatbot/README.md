@@ -41,8 +41,10 @@ const source: ChatSource = {
 `pagesSource(pages)` is a ready source over pages in memory. A search finds a
 page only when every word is on it, so a question nothing covers comes back
 empty and is reported as a gap. Words such as "how" or "what" are left out.
-For a search box, `rankPages(pages, query)` finds pages with any of the words,
-those with more of them first.
+For a search box, `rankPages(pages, query)` finds pages with any of the words.
+A page whose title or id is the query comes first, then one whose address ends
+with it, then titles that start with it or hold it as a word. Pages with more of
+the words follow, and shorter titles lead among equals.
 
 | Option         | What it does                                                                               |
 | -------------- | ------------------------------------------------------------------------------------------ |
