@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
-import { publicApiDocument } from '../src/audience';
+import { noDocumentsWarning, publicApiDocument } from '../src/audience';
 import { buildSiteCatalog } from '../src/catalog';
 import { chatPages } from '../src/chat';
 import { docsSiteConfig } from '../src/config';
@@ -276,6 +276,93 @@ it('builds for an audience from their documents and the references alone', async
     expect(pages.map((page) => page.href)).toEqual(['/docs/api/guide/', '/docs/apis/api/openapi/']);
     expect(pages[1]!.text).toContain('GET /payments/{id}');
     expect(pages.map((page) => page.text).join()).not.toMatch(/x-internal|x-autocatalog|Runbook/);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+it('says documents are held for an audience, not missing, when a site has none to show', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'autocatalog-held-'));
+
+  try {
+    await fs.mkdir(path.join(root, 'docs'), { recursive: true });
+    expect(noDocumentsWarning(root, {}, undefined)).toContain('No documents found');
+
+    await fs.writeFile(
+      path.join(root, 'docs/guide.md'),
+      '---\ntitle: Guide\nowner: devrel\naudience: [public]\n---\n',
+    );
+    await fs.writeFile(
+      path.join(root, 'docs/terms.md'),
+      '---\ntitle: Terms\nowner: legal\naudience: public\n---\n',
+    );
+
+    const warning = noDocumentsWarning(root, {}, undefined);
+
+    expect(warning).not.toContain('No documents found');
+    expect(warning).toContain('2 documents');
+    expect(warning).toContain('(public)');
+    expect(warning).toContain('--audience public');
+    expect(noDocumentsWarning(root, {}, 'partners')).toContain(
+      'No document names audience partners',
+    );
+
+    // One document, and one whose audience names nobody, which no build can publish.
+    await fs.rm(path.join(root, 'docs/terms.md'));
+    await fs.writeFile(
+      path.join(root, 'docs/draft.md'),
+      '---\ntitle: Draft\nowner: devrel\naudience: []\n---\n',
+    );
+
+    const mixed = noDocumentsWarning(root, {}, undefined);
+
+    expect(mixed).toContain('1 document names an audience (public)');
+    expect(mixed).toContain('1 document has an `audience:` that is empty');
+    expect(mixed).toContain('To publish it,');
+    expect(mixed).not.toContain('()');
+
+    await fs.writeFile(
+      path.join(root, 'docs/blank.md'),
+      '---\ntitle: Blank\nowner: devrel\naudience: ""\n---\n',
+    );
+
+    expect(noDocumentsWarning(root, {}, undefined)).toContain('2 documents have an `audience:`');
+
+    // Two audiences: the build suggested publishes only its own, and an uppercase name has no site.
+    await fs.writeFile(
+      path.join(root, 'docs/partners.md'),
+      '---\ntitle: Partners\nowner: devrel\naudience: [Partners, partners]\n---\n',
+    );
+    await fs.writeFile(
+      path.join(root, 'docs/deal.md'),
+      '---\ntitle: Deal\nowner: devrel\naudience: [partners]\n---\n',
+    );
+
+    const split = noDocumentsWarning(root, {}, undefined);
+
+    expect(split).toContain('3 documents name an audience (');
+    expect(split).toContain(
+      'A site publishes one audience: `--audience partners` or `"audience": "partners"` in autocatalog.site.json publishes 2 of them',
+    );
+    expect(split).toContain('No site can be built for Partners:');
+    expect(split).not.toContain('--audience Partners');
+    expect(split).toContain('and 1 more need a build for another audience they name.');
+
+    // A document whose only audience is invalid needs its frontmatter fixed, not another build.
+    for (const doc of ['draft', 'blank', 'partners', 'deal']) {
+      await fs.rm(path.join(root, `docs/${doc}.md`));
+    }
+
+    await fs.writeFile(
+      path.join(root, 'docs/partners.md'),
+      '---\ntitle: Partners\nowner: devrel\naudience: [Partners]\n---\n',
+    );
+
+    const invalidOnly = noDocumentsWarning(root, {}, undefined);
+
+    expect(invalidOnly).toContain('publishes 1 of them.');
+    expect(invalidOnly).not.toContain('need a build');
+    expect(invalidOnly).toContain('1 document names no other audience, so fix its frontmatter');
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

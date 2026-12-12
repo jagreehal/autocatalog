@@ -74,7 +74,7 @@ When a process moves a status, give the entity `lifecycles:` keyed by field, and
 
 After an investigation, write what you learned in `docs/findings/`: `nature` (behaviour, defect, question), `status` (draft, confirmed, superseded), and `flow:` and `step:` to attach it to the map. Any document can attach this way. Leave out customer names, emails and pasted records. `docs/flows.md` has the full format.
 
-Add `audience: [group]` to a page only some groups may read. The site, `llms.txt` and other readers leave it out.
+Add `audience: [group]` to a page only some groups may read. The site, `llms.txt` and other readers leave it out. Name groups in lowercase letters, digits and hyphens, as `--audience` accepts.
 
 On a site with `access`, write `access: [feature]` on a page only readers holding that feature may open. For a whole folder, set `access` on its `sidebar` entry in `docs/meta.json`, or at the top of `meta.json` for the repository. A page's own `access:` wins, and `access: []` opens one page in a closed folder.
 

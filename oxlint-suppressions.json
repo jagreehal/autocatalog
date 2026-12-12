@@ -1409,7 +1409,7 @@
       "count": 1
     },
     "typescript/strict-boolean-expressions": {
-      "count": 32
+      "count": 31
     }
   },
   "packages/docs/astro/src/kinds.ts": {

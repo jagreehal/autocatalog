@@ -5,6 +5,7 @@ import {
   summarizeResourceGraph,
 } from 'autocatalog-core';
 import type { JsonObject, JsonValue, ResourceGraph } from 'autocatalog-core';
+import { readDocs, siteConfigSchema } from 'autocatalog-docs-core';
 import type { Doc, DocsManifest, ReadDocsOptions } from 'autocatalog-docs-core';
 import { z } from 'zod';
 import type { DocsCatalog } from './catalog';
@@ -17,6 +18,119 @@ export const audienceReader = (
   audience: string | undefined,
 ): Pick<ReadDocsOptions, 'audience' | 'audienceRequired'> =>
   audience ? { audience: [audience], audienceRequired: true } : {};
+
+/** `audience:` as frontmatter writes it: one name, or a list. */
+const audienceNames = z.union([z.string().transform((one) => [one]), z.array(z.string())]);
+
+/** `1 document names` or `3 documents name`: the verb follows the count. */
+const documents = (count: number, one: string, many: string) =>
+  count === 1 ? `1 document ${one}` : `${count} documents ${many}`;
+
+/**
+ * What to say when a site has no documents to show. Documents that name an
+ * audience are held back from a site built for someone else, which is not the
+ * same as there being none: say which audiences, and how to build for one.
+ */
+export function noDocumentsWarning(
+  root: string,
+  options: Pick<ReadDocsOptions, 'repo' | 'repository' | 'exclude'>,
+  audience: string | undefined,
+): string {
+  if (audience !== undefined && audience !== '') {
+    return `No document names audience ${audience}. Add \`audience: [${audience}]\` to the frontmatter of each one to publish.`;
+  }
+
+  const named = readDocs(root, { ...options, audience: 'all', onUnreadable: () => {} }).flatMap(
+    (doc) =>
+      doc.data.audience === undefined
+        ? []
+        : // An empty name is no audience, as an empty --audience is none.
+          [(audienceNames.safeParse(doc.data.audience).data ?? []).filter((name) => name !== '')],
+  );
+
+  if (named.length === 0) {
+    return `No documents found under ${root}. A repository publishes by committing docs/*.md.`;
+  }
+
+  const held = named.filter((names) => names.length > 0);
+  const unnamed = named.length - held.length;
+
+  const said: Array<string> = [];
+
+  if (held.length > 0) {
+    said.push(...heldWarning(held));
+  }
+
+  if (unnamed > 0) {
+    // mayRead hides these from every reader: `[]` or `""` matches nobody, a malformed value fails to parse.
+    said.push(
+      `${documents(unnamed, 'has', 'have')} an \`audience:\` that is empty or not a name or list of names, so no site publishes ${unnamed === 1 ? 'it' : 'them'}.`,
+    );
+  }
+
+  return `Under ${root}: ${said.join(' ')}`;
+}
+
+/**
+ * What to say of documents held for an audience: which audiences, and the one
+ * build that publishes the most of them. A name the config and CLI reject gets
+ * no suggestion, as no site can be built for it.
+ */
+function heldWarning(held: Array<Array<string>>): Array<string> {
+  const counts = new Map<string, number>();
+  const invalid = new Set<string>();
+
+  for (const name of held.flatMap((names) => [...new Set(names)])) {
+    if (siteConfigSchema.shape.audience.safeParse(name).success) {
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    } else {
+      invalid.add(name);
+    }
+  }
+
+  const said = [
+    `${documents(held.length, 'names an audience', 'name an audience')} (${[...counts.keys(), ...invalid].join(', ')}), ` +
+      `and a site built without one publishes only documents that name none.`,
+  ];
+
+  const [best, reach] = [...counts].reduce<[string, number]>(
+    (most, entry) => (entry[1] > most[1] ? entry : most),
+    ['', 0],
+  );
+
+  const build = `\`--audience ${best}\` or \`"audience": "${best}"\` in autocatalog.site.json`;
+
+  // Documents naming no valid audience need their frontmatter fixed, not another build.
+  const stuck = held.filter((names) => names.every((name) => invalid.has(name))).length;
+  const elsewhere = held.length - stuck - reach;
+
+  if (reach === held.length) {
+    said.push(`To publish ${held.length === 1 ? 'it' : 'them'}, pass ${build}.`);
+  } else if (reach > 0) {
+    said.push(
+      `A site publishes one audience: ${build} publishes ${reach} of them` +
+        (elsewhere > 0
+          ? `, and ${elsewhere} more need a build for another audience they name.`
+          : '.'),
+    );
+  }
+
+  if (invalid.size > 0) {
+    said.push(invalidWarning(invalid, stuck));
+  }
+
+  return said;
+}
+
+/** Names no site can be built for, and the documents that name nothing else. */
+function invalidWarning(invalid: Set<string>, stuck: number): string {
+  const fix =
+    stuck === 0
+      ? ''
+      : ` ${documents(stuck, 'names', 'name')} no other audience, so fix ${stuck === 1 ? 'its' : 'their'} frontmatter to publish ${stuck === 1 ? 'it' : 'them'}.`;
+
+  return `No site can be built for ${[...invalid].join(', ')}: an audience is lowercase letters, digits and hyphens, starting with a letter.${fix}`;
+}
 
 /** A document as a reader outside gets it: without the team that keeps it. */
 export function docForAudience({ data, ...doc }: Doc): Doc {

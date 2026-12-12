@@ -965,6 +965,12 @@ audience: [public]
 ---
 ```
 
+An audience name is lowercase letters, digits and hyphens, the names `--audience`
+accepts. When a build has no documents to show, its warning lists the audiences
+your documents name and the `--audience` build that publishes the most of them.
+It also counts documents whose `audience:` is empty or holds only names no site
+accepts, so you know which frontmatter to fix.
+
 Each OpenAPI document publishes with Scalar's reference, request client and
 code samples. The site's header and sidebar stay, and Scalar has the rest of
 the page in a frame, with its own sidebar and search, in the site's theme. The
