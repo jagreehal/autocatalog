@@ -55,7 +55,7 @@ import { buildSiteCatalog } from './catalog';
 import type { ChatPage } from 'autocatalog-chatbot';
 import type { ChatPanelProps } from 'autocatalog-chatbot/react';
 import { chatIcons, chatPages, chatText } from './chat';
-import { audienceReader } from './audience';
+import { audienceReader, noDocumentsWarning } from './audience';
 import { graphOwners } from './owners';
 import { retirementsPageProps } from './retirements';
 import { buildChannels } from './channels';
@@ -419,6 +419,9 @@ export default function autocatalogDocs(opts: AutocatalogDocsOptions = {}): Star
           ...audienceReader(effective.audience),
         });
 
+        // Count what publishes, not the sidebar: `sidebar.hidden` pages still publish.
+        const published = catalog.docs.length;
+
         // A site with every document left out would replace the last good one.
         // A repository publishing components still has something to show.
         const onlyDocuments = exclude.filter(
@@ -428,17 +431,19 @@ export default function autocatalogDocs(opts: AutocatalogDocsOptions = {}): Star
             ),
         );
 
-        if (sidebar.length === 0 && onlyDocuments.length > 0) {
+        if (published === 0 && onlyDocuments.length > 0) {
           throw new Error(
             `Every document was left out (${onlyDocuments.join(', ')}). The warnings above say why.`,
           );
         }
 
-        if (sidebar.length === 0) {
+        if (published === 0) {
           logger.warn(
-            effective.audience
-              ? `No document names audience ${effective.audience}. Add \`audience: [${effective.audience}]\` to the frontmatter of each one to publish.`
-              : `No documents found under ${effective.root}. A repository publishes by committing docs/*.md.`,
+            noDocumentsWarning(
+              effective.root,
+              { repo: effective.repo, repository: effective.repository, exclude },
+              effective.audience,
+            ),
           );
         }
 
