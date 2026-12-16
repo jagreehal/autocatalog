@@ -1,5 +1,12 @@
 # autocatalog-mcp
 
+## 0.7.3
+
+### Patch Changes
+
+- Updated dependencies [e8b02a5]
+  - autocatalog-docs-core@0.16.0
+
 ## 0.7.2
 
 ### Patch Changes

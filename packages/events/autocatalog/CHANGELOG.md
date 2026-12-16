@@ -1,5 +1,13 @@
 # autocatalog
 
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies [e8b02a5]
+  - autocatalog-docs-astro@0.20.0
+  - autocatalog-cli@0.16.0
+
 ## 0.2.2
 
 ### Patch Changes

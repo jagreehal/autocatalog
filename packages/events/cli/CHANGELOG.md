@@ -1,5 +1,19 @@
 # autocatalog-cli
 
+## 0.16.0
+
+### Minor Changes
+
+- e8b02a5: Personalised documents and MCP sign-in.
+
+  - `access` takes `personalise(text, reader)`. The server applies it to every copy of a document: pages, listings, Markdown twins, `llms-full.txt`, `/mcp` and the assistant.
+  - `"mcp": { "auth": { "authorizationServers": [...] } }` asks agents to sign in to `/mcp` with your authorization server, as the MCP authorization spec describes, and serves `/.well-known/oauth-protected-resource`. `access.reader` reads the token and decides who the agent reads as.
+
+### Patch Changes
+
+- Updated dependencies [e8b02a5]
+  - autocatalog-docs-core@0.16.0
+
 ## 0.15.1
 
 ### Patch Changes
