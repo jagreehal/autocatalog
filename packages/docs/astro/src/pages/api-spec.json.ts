@@ -1,7 +1,7 @@
 // The spec itself beside its reference, as JSON whatever the repository wrote
 // it in, for the reference to load and for a client generator.
 import type { APIRoute, InferGetStaticPropsType } from 'astro';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 
 export async function getStaticPaths() {
   const catalog = await docsCatalog();

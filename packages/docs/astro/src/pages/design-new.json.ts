@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 import { fromThisSite, startDesign } from '../design-editor';
 
 // Served by `ac site` dev only (see routes.ts): it writes a design's file.

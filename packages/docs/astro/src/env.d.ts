@@ -10,7 +10,7 @@ declare module '*.astro' {
   export default Component;
 }
 
-// A server build's catalog, serialized by `catalogSnapshot`. See catalog.ts.
+// A server build's catalog, serialized by `catalogSnapshot`. See site-catalog.ts.
 interface ImportMetaEnv {
   readonly AUTOCATALOG_CATALOG?: string;
   /** The repository a site publishes at its root. See ui/lib/docs.ts. */

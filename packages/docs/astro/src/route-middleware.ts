@@ -3,11 +3,13 @@ import sections from 'virtual:autocatalog-docs-nav';
 import { getCollection } from 'astro:content';
 import type { StarlightRouteData } from '@astrojs/starlight/route-data';
 import type { AccessDoc } from './access';
-import { docsCatalog } from './catalog';
+import { docsCatalog } from './site-catalog';
 import { servedDoc } from './served-docs';
 import { documentTwinsServed } from './document-twins';
 import { catalogId } from './ui/lib/docs';
 import { withoutRepeatedOverview } from './toc';
+import { personalisedRoute } from './personalised-route';
+import { readerView } from './reader-view';
 import { hrefsIn, liftSectionGroup, navLinks, sectionSidebar } from './nav';
 
 let built: Promise<Set<string>> | undefined;
@@ -98,6 +100,12 @@ export const onRequest = defineRouteMiddleware(async (context) => {
       // A label is the site's text: `<` is escaped so none can close the script.
       content: `document.documentElement.dataset.section = ${JSON.stringify(section.label).replaceAll('<', String.raw`\u003c`)};`,
     });
+  }
+
+  const personalise = readerView.getStore()?.personalise;
+
+  if (personalise) {
+    Object.assign(route, personalisedRoute(route, personalise));
   }
 
   if (!(id in catalog.manifest) || !documentTwinsServed()) {

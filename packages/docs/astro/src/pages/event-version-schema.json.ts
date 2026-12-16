@@ -1,6 +1,6 @@
 // An earlier version's contract, beside its page, for a consumer pinned to it.
 import type { APIRoute, InferGetStaticPropsType } from 'astro';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 
 export async function getStaticPaths() {
   const catalog = await docsCatalog();

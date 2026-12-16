@@ -74,6 +74,34 @@ export const siteAccessSchema = z.strictObject({
 
 export type SiteAccessConfig = z.infer<typeof siteAccessSchema>;
 
+/**
+ * Sign-in for `/mcp`, as the MCP authorization spec has it: the site is the
+ * protected resource, and an authorization server you run signs readers in.
+ * The site's `access.reader` checks the token, so whoever it returns is who
+ * the agent reads as.
+ */
+export const siteMcpAuthSchema = z.strictObject({
+  /** The servers that sign readers in, as each one's issuer URL. */
+  authorizationServers: z.array(z.url()).min(1),
+  /** The address agents connect to, when the site cannot tell: behind a proxy, say. */
+  resource: z.url().optional(),
+  /**
+   * Scopes to ask for, listed in the metadata and the challenge. Each is an
+   * RFC 6749 scope token: printable ASCII, no space, `"` or `\\`, so one can
+   * sit in a `WWW-Authenticate` header.
+   */
+  scopes: z
+    .array(z.string().regex(/^[\u0021\u0023-\u005B\u005D-\u007E]+$/, 'not an OAuth scope token'))
+    .optional(),
+});
+
+export type SiteMcpAuth = z.infer<typeof siteMcpAuthSchema>;
+
+/** `true` or `false`, or `{ auth }` to serve `/mcp` to signed-in agents only. */
+export const siteMcpSchema = z.union([z.boolean(), z.strictObject({ auth: siteMcpAuthSchema })]);
+
+export type SiteMcp = z.infer<typeof siteMcpSchema>;
+
 /** The assistant every page offers, answering from the pages the site publishes. */
 export const siteChatSchema = z.strictObject({
   /**
@@ -324,9 +352,9 @@ export const siteConfigSchema = z.strictObject({
    * The MCP endpoint at `/mcp` on a site with `"output": "server"`, where Claude
    * and other agents search its pages and read its APIs' operations. On by
    * default with `access` or an `audience`; `true` serves it on any server site,
-   * `false` leaves it out.
+   * `false` leaves it out. `{ auth }` serves it to signed-in agents only.
    */
-  mcp: z.boolean().optional(),
+  mcp: siteMcpSchema.optional(),
   /**
    * Lists the documents in `llms.txt`, and serves their Markdown twins and
    * `llms-full.txt`, on a site with `"output": "server"` and neither `access`

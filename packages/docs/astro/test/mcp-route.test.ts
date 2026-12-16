@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Each test imports the endpoint afresh and builds a catalog: under a full
 // parallel run that cold start can take longer than the default five seconds.
@@ -73,7 +73,7 @@ it('answers each reader from the documents that reader may open', async () => {
 
     expect(signedOut).toContain('Refunds open');
     expect(signedOut).not.toContain('Refunds paid');
-    expect(await readerView.run(() => true, search)).toContain('Refunds paid');
+    expect(await readerView.run({ canRead: () => true }, search)).toContain('Refunds paid');
 
     const stream = notAllowed();
 
@@ -144,10 +144,7 @@ it('keeps readers apart when their requests arrive together', async () => {
       JSON.stringify(await (await serveMcp(toolRequest(tool, args))).json());
 
     const staff = () =>
-      readerView.run(
-        () => true,
-        () => answer('search_docs', { query: 'refunds' }),
-      );
+      readerView.run({ canRead: () => true }, () => answer('search_docs', { query: 'refunds' }));
 
     const visitor = () => answer('search_docs', { query: 'refunds' });
     const visitorReads = () => answer('read_page', { url: '/help/paid/' });
@@ -201,4 +198,235 @@ it('answers a failure with a JSON-RPC error no cache keeps', async () => {
     vi.restoreAllMocks();
     await fs.rm(root, { recursive: true, force: true });
   }
+});
+
+describe('sign-in', () => {
+  const auth = { authorizationServers: ['https://auth.example.com'], scopes: ['docs:read'] };
+
+  const site = async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'autocatalog-mcp-auth-'));
+
+    await helpCentre(root);
+    vi.stubEnv('AUTOCATALOG_SITE_MCP', JSON.stringify({ auth }));
+
+    return root;
+  };
+
+  it('asks an agent nobody signed in to sign in, naming where', async () => {
+    const root = await site();
+
+    try {
+      const { signInRequired } = await import('../src/pages/mcp');
+
+      const refused = signInRequired(searchRequest('refunds'), undefined);
+
+      expect(refused?.status).toBe(401);
+      expect(refused?.headers.get('cache-control')).toBe('private, no-store');
+      expect(refused?.headers.get('www-authenticate')).toBe(
+        'Bearer resource_metadata="https://docs.example.com/.well-known/oauth-protected-resource/mcp", scope="docs:read"',
+      );
+      expect(JSON.stringify(await refused?.json())).not.toContain('Refunds');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('advertises the metadata under the base path the site is served at', async () => {
+    const root = await site();
+
+    try {
+      vi.stubEnv('BASE_URL', '/catalog/');
+
+      const { signInRequired } = await import('../src/pages/mcp');
+      const { serveMetadata } = await import('../src/pages/oauth-protected-resource');
+
+      const challenge = signInRequired(searchRequest('refunds'), undefined);
+
+      // Astro serves the site's routes under its base, so that is where the metadata must be.
+      expect(challenge?.headers.get('www-authenticate')).toContain(
+        'resource_metadata="https://docs.example.com/catalog/.well-known/oauth-protected-resource/mcp"',
+      );
+
+      const metadata = serveMetadata(
+        new Request('https://docs.example.com/catalog/.well-known/oauth-protected-resource/mcp'),
+        undefined,
+      );
+
+      expect(await metadata.json()).toMatchObject({
+        resource: 'https://docs.example.com/catalog/mcp',
+      });
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('lets a browser client on another origin read the challenge on a site for an audience', async () => {
+    const root = await site();
+
+    try {
+      vi.stubEnv('AUTOCATALOG_SITE_AUDIENCE', 'public');
+
+      const { signInRequired } = await import('../src/pages/mcp');
+
+      const challenge = signInRequired(
+        searchRequest('refunds', 'https://inspector.example'),
+        undefined,
+      );
+
+      expect(challenge?.headers.get('access-control-allow-origin')).toBe('*');
+      expect(challenge?.headers.get('access-control-expose-headers')).toContain('www-authenticate');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('says the token is the problem when one was sent and the reader module refused it', async () => {
+    const root = await site();
+
+    try {
+      const { signInRequired } = await import('../src/pages/mcp');
+      const request = searchRequest('refunds');
+
+      request.headers.set('authorization', 'Bearer expired');
+
+      const refused = signInRequired(request, undefined);
+
+      expect(refused?.status).toBe(401);
+      expect(refused?.headers.get('www-authenticate')).toContain('error="invalid_token"');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('challenges when access.reader returned null, not only when it returned undefined', async () => {
+    const root = await site();
+
+    try {
+      const { handleMcpPost } = await import('../src/pages/mcp');
+
+      // Auth helpers often return null for nobody; that must still be a 401 under mcp.auth.
+      const refused = await handleMcpPost(searchRequest('refunds'), { reader: null });
+
+      expect(refused.status).toBe(401);
+      expect(refused.headers.get('www-authenticate')).toContain('resource_metadata=');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves a signed-in agent to the endpoint, which answers as the reader the module returned', async () => {
+    const root = await site();
+
+    try {
+      const { serveMcp } = await import('../src/pages/mcp');
+      const { readerView } = await import('../src/reader-view');
+
+      const answer = await readerView.run({ canRead: () => true }, () =>
+        serveMcp(searchRequest('refunds')),
+      );
+
+      expect(answer.status).toBe(200);
+      expect(JSON.stringify(await answer.json())).toContain('Refunds paid');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('publishes metadata naming the authorization server, at the configured address', async () => {
+    const root = await site();
+
+    try {
+      const { serveMetadata } = await import('../src/pages/oauth-protected-resource');
+
+      const metadata = serveMetadata(
+        new Request('http://internal:4321/.well-known/oauth-protected-resource/mcp'),
+        'https://docs.example.com',
+      );
+
+      expect(metadata.status).toBe(200);
+      expect(await metadata.json()).toEqual({
+        resource: 'https://docs.example.com/mcp',
+        resource_name: 'Documentation',
+        authorization_servers: ['https://auth.example.com'],
+        bearer_methods_supported: ['header'],
+        scopes_supported: ['docs:read'],
+      });
+
+      vi.stubEnv('AUTOCATALOG_SITE_MCP', 'true');
+
+      expect(
+        serveMetadata(
+          new Request('https://docs.example.com/.well-known/oauth-protected-resource'),
+          undefined,
+        ).status,
+      ).toBe(404);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('points the challenge at the configured resource’s address behind a proxy', async () => {
+    const root = await site();
+
+    try {
+      vi.stubEnv(
+        'AUTOCATALOG_SITE_MCP',
+        JSON.stringify({
+          auth: {
+            authorizationServers: ['https://auth.example.com'],
+            resource: 'https://docs.example.com/mcp',
+            scopes: ['docs:read'],
+          },
+        }),
+      );
+
+      const { signInRequired } = await import('../src/pages/mcp');
+
+      // The proxy sends the request to an internal address; `resource` names the public one.
+      const refused = signInRequired(
+        toolRequest('search_docs', { query: 'refunds' }, undefined, 'http://internal:4321/mcp'),
+        undefined,
+      );
+
+      expect(refused?.headers.get('www-authenticate')).toContain(
+        'resource_metadata="https://docs.example.com/.well-known/oauth-protected-resource/mcp"',
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('answers tools with page URLs at the configured resource’s origin, not the proxy’s', async () => {
+    const root = await site();
+
+    try {
+      vi.stubEnv(
+        'AUTOCATALOG_SITE_MCP',
+        JSON.stringify({
+          auth: {
+            authorizationServers: ['https://auth.example.com'],
+            resource: 'https://docs.example.com/mcp',
+            scopes: ['docs:read'],
+          },
+        }),
+      );
+
+      const { serveMcp } = await import('../src/pages/mcp');
+      const { readerView } = await import('../src/reader-view');
+
+      // Behind a proxy, the request arrives at an internal address.
+      const answer = await readerView.run({ canRead: () => true }, () =>
+        serveMcp(
+          toolRequest('search_docs', { query: 'refunds' }, undefined, 'http://internal:4321/mcp'),
+        ),
+      );
+
+      const body = JSON.stringify(await answer.json());
+
+      expect(body).toContain('https://docs.example.com/');
+      expect(body).not.toContain('http://internal:4321');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
 });

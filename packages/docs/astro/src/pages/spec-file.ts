@@ -2,7 +2,7 @@
 // that reads the format. The host serves it with the type its extension says.
 import path from 'node:path';
 import type { APIRoute, InferGetStaticPropsType } from 'astro';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 
 export async function getStaticPaths() {
   const catalog = await docsCatalog();

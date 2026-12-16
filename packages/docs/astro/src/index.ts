@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import { stringify } from 'devalue';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,19 +12,16 @@ import {
   resolveDocsLayout,
   siteNavLinkSchema,
 } from 'autocatalog-docs-core';
-import type {
-  Doc,
-  SiteConfig,
-  SiteAccessConfig,
-  SiteNavigationInput,
-  SiteNavLink,
-  SITE_THEMES,
-} from 'autocatalog-docs-core';
+import type { Doc, SiteConfig, SiteNavLink } from 'autocatalog-docs-core';
 import type { PluginOption } from 'vite';
-import { docsSiteConfig, servesMcp as siteServesMcp } from './config';
+import { docsSiteConfig, mcpAuth, servesMcp as siteServesMcp } from './config';
 import type { DocsSiteConfig } from './config';
 import { ownPageRoutes } from './own-pages';
 import { autocatalogDocsRoutes } from './routes';
+import type { AutocatalogDocsOptions } from './options';
+import { blocksModule, buildModules, navModule } from './virtual-modules';
+
+export type { AutocatalogDocsOptions } from './options';
 
 export { rehypeDocsBase } from './links';
 
@@ -37,7 +33,8 @@ export {
 } from './extensions';
 
 /** The catalog every page is built from, for a site's own pages and API routes. */
-export { docsCatalog, type DocsCatalog } from './catalog';
+export { docsCatalog } from './site-catalog';
+export type { DocsCatalog } from './catalog';
 
 /** What a site's assistant module default-exports; see `chat` in autocatalog.site.json. */
 export type { SiteChatOptions, SiteChatRequest } from './chat';
@@ -50,10 +47,7 @@ export { loadSiteAccess } from './access-report';
 export { ownPageRoutes } from './own-pages';
 
 import { accessTable, closedLinks, formatAccessTable } from './access-report';
-import type { SiteAccess } from './access';
-import { buildSiteCatalog } from './catalog';
-import type { ChatPage } from 'autocatalog-chatbot';
-import type { ChatPanelProps } from 'autocatalog-chatbot/react';
+import { buildSiteCatalog } from './site-catalog';
 import { chatIcons, chatPages, chatText } from './chat';
 import { audienceReader, noDocumentsWarning } from './audience';
 import { graphOwners } from './owners';
@@ -79,131 +73,6 @@ import { catalogNav, portalNav } from './nav';
 import { docKindIcon, RESERVED_SEGMENTS } from './kinds';
 import { docPage } from './ui/lib/docs';
 
-export interface AutocatalogDocsOptions {
-  /**
-   * Aggregation root, relative to the Astro project root.
-   *
-   * Defaults to `..`: a docs site in its own repository, reading the sibling
-   * repositories checked out beside it. Point it at a directory containing
-   * `docs/` instead to publish one repository's own documentation.
-   */
-  root?: string;
-  /**
-   * Name for the single-repository shape, when the root's directory name is not
-   * the repository name. Otherwise the shape is detected from disk.
-   *
-   * This is the URL namespace every document sits under, because a document's
-   * id is its address: `docs/runbook` is published at `/docs/runbook`.
-   */
-  repo?: string;
-  /**
-   * Repository identity in the shared resource graph, when it differs from the
-   * URL namespace above.
-   *
-   * A project site already served from `/<repo>/` does not want that name
-   * repeated in every path, so `repo` is often a shorter word than the
-   * repository is called. The graph joins Documents, Events and Agents on
-   * repository identity, so it needs the real name rather than the pretty one.
-   */
-  repository?: string;
-  /** Committed JSON Schema the frontmatter must satisfy. */
-  schema?: string;
-  /**
-   * The organisation's document kinds. Omit and the site finds
-   * `contracts/autocatalog.conventions.json` the way it finds the contract.
-   */
-  conventions?: string;
-  /**
-   * A folder of the site's own pages and API routes, laid out as `src/pages/`
-   * is. For a site `ac site` builds, which has no `src/pages/` to put them in.
-   */
-  pages?: string;
-  /** One sentence describing what is aggregated here, used on / and llms.txt. */
-  description?: string;
-  /** An accent colour by name. A site's own `customCss` goes further. */
-  theme?: (typeof SITE_THEMES)[number];
-  /** Groups to show in place of the catalog's own. */
-  navigation?: SiteNavigationInput;
-  /**
-   * Build for readers outside the company, such as `public`: only documents
-   * naming them, and the API references without `x-internal` operations.
-   */
-  audience?: string;
-  /**
-   * How each OpenAPI reference is laid out. `frame`, the default, keeps the
-   * site's header and sidebar and gives Scalar the rest of the page in a
-   * frame, with its own sidebar, search and request client. `full` gives
-   * Scalar the whole page below the header; `embedded` sets it inside the
-   * content column.
-   */
-  apiReference?: 'frame' | 'full' | 'embedded';
-  /** What the sidebar calls the link to an API's reference under its service: `Scalar` by default. */
-  apiReferenceLabel?: string;
-  /** The kinds the home page counts, in order: six chosen for it by default. */
-  homeCounts?: Array<string>;
-  /** Pages composed from blocks: `home`, in order. Unset, the home page is as built. */
-  layouts?: SiteConfig['layouts'];
-  /** Blocks a layout can name beyond the built-in ones: an Astro component's path by name. */
-  blocks?: Record<string, string>;
-  /**
-   * The MCP endpoint at `/mcp` on a site with `output: 'server'`, where agents
-   * search its pages and read its APIs' operations. On by default with `access`
-   * or an `audience`; `true` serves it on any server site, `false` leaves it out.
-   */
-  mcp?: boolean;
-  /**
-   * Lists the documents in `llms.txt`, and serves their Markdown twins and
-   * `llms-full.txt`, on a site with `output: 'server'` and neither `access` nor
-   * an `audience`. Set it when the site's middleware does not gate documents.
-   */
-  llms?: true;
-  /**
-   * A server-sent events URL the maps follow in their live mode: each frame's
-   * JSON names the event that fired (`{ "name": "order.placed", "producer"? }`).
-   * `event` is the SSE event name frames arrive under; `message` by default.
-   */
-  live?: { url: string; event?: string };
-  /**
-   * Favicon path under the site's `public/` directory. Defaults to
-   * `/favicon.svg` (shipped with `ac site`). A Starlight `favicon` already set
-   * on the site wins over this.
-   */
-  favicon?: string;
-  /** The site's own words for its interface, by Starlight's translation key. */
-  strings?: Record<string, string>;
-  /** The site's sections, in the rail beside the sidebar and atop the menu on a phone. `[]` names none. */
-  nav?: Array<SiteNavLink>;
-  /**
-   * Who may open each document, per request, on a site with `output: 'server'`:
-   * `module` default-exports `SiteAccess`, and `denied` is what a closed
-   * document answers with, `hide` (a 404) or `teaser` (its title, a 403).
-   */
-  /**
-   * Publish the one repository's documents at the site's root, without its
-   * name: `docs/labels/start.md` at `/labels/start/`. Ids keep the name.
-   * A site for an `audience` with one repository does this unless `false`.
-   */
-  atRoot?: boolean;
-  access?: {
-    module: string;
-    denied?: 'hide' | 'teaser';
-    /**
-     * The module, loaded with `loadSiteAccess` at the top of astro.config.mjs.
-     * Given, the build prints what each of its sample `readers` may open.
-     */
-    rule?: SiteAccess<unknown>;
-  };
-}
-
-/**
- * Read every enrolled repository's `docs/` instead of one `src/content/docs`.
- *
- * Everything a documentation site needs and nothing here is opinionated about —
- * search, navigation, keyboard and screen-reader support, dark mode,
- * translations — stays Starlight's. This plugin supplies what Starlight has no
- * opinion about: where the documents come from, who owns each one, when git
- * last saw it change, and which documents point at it.
- */
 export default function autocatalogDocs(opts: AutocatalogDocsOptions = {}): StarlightPlugin {
   return {
     name: 'autocatalog-docs',
@@ -276,7 +145,7 @@ export default function autocatalogDocs(opts: AutocatalogDocsOptions = {}): Star
         }
 
         if (opts.mcp !== undefined) {
-          process.env.AUTOCATALOG_SITE_MCP ??= String(opts.mcp);
+          process.env.AUTOCATALOG_SITE_MCP ??= JSON.stringify(opts.mcp);
         }
 
         if (opts.atRoot !== undefined) {
@@ -699,6 +568,15 @@ export default function autocatalogDocs(opts: AutocatalogDocsOptions = {}): Star
           process.env.AUTOCATALOG_SITE_MCP_ENDPOINT = 'mcp';
         }
 
+        // The token says who is reading only through the access module's `reader`.
+        const signsIn = servesMcp && mcpAuth(effective) !== undefined;
+
+        if (signsIn && !access) {
+          throw new Error(
+            'mcp.auth signs agents in through access.reader, so the site needs an access module',
+          );
+        }
+
         const snapshot =
           command === 'build' && astroConfig.output === 'server'
             ? await catalogSnapshot(effective)
@@ -776,6 +654,17 @@ export default function autocatalogDocs(opts: AutocatalogDocsOptions = {}): Star
                 [access?.denied === 'teaser', '/no-access', './pages/no-access.astro'],
                 [chat !== undefined, '/api/chat', './pages/chat.ts'],
                 [servesMcp, '/mcp', './pages/mcp.ts'],
+                // RFC 9728: the metadata at the root, and at the endpoint's path after it.
+                [
+                  signsIn,
+                  '/.well-known/oauth-protected-resource',
+                  './pages/oauth-protected-resource.ts',
+                ],
+                [
+                  signsIn,
+                  '/.well-known/oauth-protected-resource/[...path]',
+                  './pages/oauth-protected-resource.ts',
+                ],
                 [!ownNotFound, '/404', './pages/404.astro'],
               ];
 
@@ -886,21 +775,6 @@ function siteNav(json: string | undefined): Array<SiteNavLink> | undefined {
   return json ? z.array(siteNavLinkSchema).parse(JSON.parse(json)) : undefined;
 }
 
-const CHAT_MODULE = 'virtual:autocatalog-chat';
-
-const BUILD_MODULE = 'virtual:autocatalog-docs-build';
-
-const ACCESS_MODULE = 'virtual:autocatalog-access';
-
-const PANEL_MODULE = 'virtual:autocatalog-chat-panel';
-
-const require = createRequire(import.meta.url);
-
-/**
- * The site's settings as Vite replacements for `process.env.<name>`, so a
- * server site renders each request from what it was built with. The dev
- * server's design signals change while it runs, so they are left to read live.
- */
 /** The repository a site publishes at its root: there must be exactly one. */
 function onlyRepository(site: DocsSiteConfig): string {
   const name = soleRepository(site);
@@ -951,6 +825,11 @@ async function catalogSnapshot(site: DocsSiteConfig): Promise<Record<string, str
   };
 }
 
+/**
+ * The site's settings as Vite replacements for `process.env.<name>`, so a
+ * server site renders each request from what it was built with. The dev
+ * server's design signals change while it runs, so they are left to read live.
+ */
 export function builtSettings(env: NodeJS.ProcessEnv): Record<string, string> {
   return Object.fromEntries(
     Object.entries(env).flatMap(([name, value]) =>
@@ -959,69 +838,6 @@ export function builtSettings(env: NodeJS.ProcessEnv): Record<string, string> {
         : [],
     ),
   );
-}
-
-/**
- * What the build decided, for code that runs per request: the audience and
- * the assistant's panel for every page, and for the assistant's endpoint the
- * site's model module and the pages it answers from.
- */
-function buildModules(
-  chat:
-    | {
-        module: string;
-        component: string | undefined;
-        pages: Array<ChatPage>;
-        panel: ChatPanelProps;
-      }
-    | undefined,
-  documentsPerRequest: boolean,
-  access: SiteAccessConfig | undefined,
-): PluginOption {
-  return {
-    name: 'autocatalog-docs-build',
-    resolveId: (id) =>
-      [CHAT_MODULE, BUILD_MODULE, ACCESS_MODULE, PANEL_MODULE].includes(id) ? `\0${id}` : undefined,
-    load: (id) => {
-      // The panel the browser renders: the site's own component, or the default.
-      if (id === `\0${PANEL_MODULE}`) {
-        return chat?.component
-          ? `export { default } from ${JSON.stringify(chat.component)};`
-          : `export { ChatPanel as default } from ${JSON.stringify(require.resolve('autocatalog-chatbot/react'))};`;
-      }
-
-      if (id === `\0${ACCESS_MODULE}`) {
-        if (!access) {
-          throw new Error('The site has no access: set access in autocatalog.site.json');
-        }
-
-        return [
-          `export { default as access } from ${JSON.stringify(access.module)};`,
-          `export const denied = ${JSON.stringify(access.denied ?? 'hide')};`,
-        ].join('\n');
-      }
-
-      if (id === `\0${BUILD_MODULE}`) {
-        return [
-          `export const chatPanel = ${JSON.stringify(chat?.panel ?? null)};`,
-          `export const documentsPerRequest = ${documentsPerRequest};`,
-        ].join('\n');
-      }
-
-      if (id !== `\0${CHAT_MODULE}`) {
-        return undefined;
-      }
-
-      if (!chat) {
-        throw new Error('The site has no assistant: set chat in autocatalog.site.json');
-      }
-
-      return [
-        `export { default as options } from ${JSON.stringify(chat.module)};`,
-        `export const pages = ${JSON.stringify(chat.pages)};`,
-      ].join('\n');
-    },
-  };
 }
 
 /**
@@ -1055,37 +871,6 @@ export function checkHomeLayout(
       );
     }
   }
-}
-
-const BLOCKS_MODULE = 'virtual:autocatalog-docs-blocks';
-
-/** The blocks `extend` adds, as a module of their components by name. */
-function blocksModule(blocks: Record<string, string>): PluginOption {
-  const entries = Object.entries(blocks);
-
-  return {
-    name: 'autocatalog-docs-blocks',
-    resolveId: (id) => (id === BLOCKS_MODULE ? `\0${BLOCKS_MODULE}` : undefined),
-    load: (id) =>
-      id === `\0${BLOCKS_MODULE}`
-        ? [
-            ...entries.map(([, file], i) => `import block${i} from ${JSON.stringify(file)};`),
-            `export default { ${entries.map(([name], i) => `${JSON.stringify(name)}: block${i}`).join(', ')} };`,
-          ].join('\n')
-        : undefined,
-  };
-}
-
-const NAV_MODULE = 'virtual:autocatalog-docs-nav';
-
-/** The header's links as a module, so pages read what the build was given. */
-function navModule(links: Array<SiteNavLink>): PluginOption {
-  return {
-    name: 'autocatalog-docs-nav',
-    resolveId: (id) => (id === NAV_MODULE ? `\0${NAV_MODULE}` : undefined),
-    load: (id) =>
-      id === `\0${NAV_MODULE}` ? `export default ${JSON.stringify(links)};` : undefined,
-  };
 }
 
 /** Strings `ac site` passes as JSON; none when unset. */

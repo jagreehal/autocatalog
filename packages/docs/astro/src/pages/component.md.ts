@@ -1,6 +1,6 @@
 // The component page as Markdown: how to import it, its props and each story.
 import type { APIRoute, InferGetStaticPropsType } from 'astro';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 import { componentRows } from '../page-models';
 import { componentTwin, pageUrl } from '../twins';
 

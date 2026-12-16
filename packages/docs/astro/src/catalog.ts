@@ -1,11 +1,5 @@
 import fs from 'node:fs';
-import { parse } from 'devalue';
-import { z } from 'zod';
-import { readableCatalog } from './access';
-import type { AccessDoc } from './access';
 import { withCodeowners } from './codeowned';
-import { readerView } from './reader-view';
-import { docPage } from './ui/lib/docs';
 import path from 'node:path';
 import {
   createAgentsResourceGraph,
@@ -32,7 +26,6 @@ import {
   earlierVersions,
   architectureConflicts,
   relationshipKey,
-  isJsonObject,
   COMPONENTS_FILE,
   CONSUMES_FILE,
   createConsumerResourceGraph,
@@ -49,28 +42,17 @@ import {
   parseResourceGraph,
   analyzeDelivery,
   deliveryEvents,
-  scanDeliveryResources,
   RESOURCE_GRAPH_FILE,
-  architectureConfig,
-  loadCodeowners,
-  readOptionalResourceJson,
-  resolveResourceOwnership,
-  scanCommandResources,
-  scanModelResources,
 } from 'autocatalog-core';
 import type {
   LoadedEvent,
-  CatalogResource,
   RepositoryCalls,
   ResourceGraph,
   ResourceGraphSummary,
-  ResourceRef,
   RepositoryReferences,
   BehindReference,
   ConsumerDeclaration,
   DeliveryReport,
-  CatalogRelationship,
-  JsonValue,
 } from 'autocatalog-core';
 import {
   buildDocsManifest,
@@ -79,7 +61,6 @@ import {
   createDocsResourceGraph,
   DocsManifestError,
   headCommit,
-  lastChanged,
   readDocs,
   resolveDocKinds,
   readDesigns,
@@ -108,18 +89,15 @@ import type {
 } from 'autocatalog-docs-core';
 import { apiPath, repositoryApis, servicesForApi } from './apis';
 import type { CatalogApi } from './apis';
-import { designsChangedAt } from './dev-signals';
 import { repositorySpecifications } from './specifications';
 import type { CatalogSpecification } from './specifications';
 import { publishedKinds, RESERVED_SEGMENTS } from './kinds';
 import { catalogModels, modelPath } from './data-models';
 import type { CatalogModel } from './data-models';
 import { termAnchor } from './model';
-import { audienceReader, catalogForAudience } from './audience';
 import { docsSiteConfig } from './config';
-import type { DocsSiteConfig } from './config';
-import type { ShellLink } from './shell';
-import { catalogHref } from './view';
+import { scannedModels } from './model-scans';
+import { claim, guardFragment } from './resource-claims';
 
 /** A repository whose own catalog would not compile, and why. */
 export interface RepositoryFailure {
@@ -234,7 +212,7 @@ export async function buildDocsCatalog(
   // Which repositories declared each resource and relationship, so one
   // repository's resources.json can add to another's facts but not rewrite them.
   const declarations = new Map<string, Set<string>>();
-  claim(declarations, 'docs/', docsGraph);
+  claim(declarations, { repository: 'docs/', graph: docsGraph });
 
   const failures: Array<RepositoryFailure> = [...invalidDocs].map(([repository, messages]) => ({
     repository,
@@ -268,7 +246,7 @@ export async function buildDocsCatalog(
     try {
       const graph = await compile();
       composer.add(graph);
-      claim(declarations, repository, graph);
+      claim(declarations, { repository, graph });
 
       return graph;
     } catch (error) {
@@ -368,7 +346,7 @@ export async function buildDocsCatalog(
     try {
       resourceGraph =
         (await readResourceGraph(repositoryRoot)) ??
-        (await scannedModels(repositoryRoot, name, notes, root, nested));
+        (await scannedModels({ name, repositoryRoot, nested }, root, notes));
 
       if (resourceGraph) {
         resourceFragments.push({ repository: name, repositoryRoot, graph: resourceGraph });
@@ -540,7 +518,7 @@ export async function buildDocsCatalog(
         throw new Error(`${RESOURCE_GRAPH_FILE}: ${contested.join('; ')}`);
       }
       composed = mergeArchitectureGraphs(composed, guarded);
-      claim(declarations, fragment.repository, fragment.graph, { declaredOnly: true });
+      claim(declarations, { ...fragment, declaredOnly: true });
 
       for (const resource of fragment.graph.resources) {
         const key = resourceKey(resource.ref);
@@ -845,101 +823,6 @@ export async function buildDocsCatalog(
   };
 }
 
-/**
- * A repository that commits no resources.json still gets its data models: the
- * passive model scan `ac resources scan` runs, which parses source without
- * running it, with owners from its CODEOWNERS. Only a scan that found a table
- * or collection is kept, so a repository without models adds nothing to the graph.
- */
-async function scannedModels(
-  repositoryRoot: string,
-  repository: string,
-  notes: Array<string>,
-  ownersWithin: string,
-  nested: Array<string>,
-): Promise<ResourceGraph | undefined> {
-  const { graph, errors } = await modelScan(path.resolve(repositoryRoot), ownersWithin, nested);
-
-  for (const error of errors) {
-    notes.push(`${repository}: ${error}`);
-  }
-
-  return graph.resources.some(
-    ({ ref }) =>
-      ['table', 'collection', 'command'].includes(ref.kind) ||
-      // A broker's exchanges, topics, queues and subscriptions, from its configuration.
-      ref.kind === 'queue',
-  )
-    ? graph
-    : undefined;
-}
-
-type ModelScan = Promise<{ graph: ResourceGraph; errors: Array<string> }>;
-
-declare global {
-  // Configuring the site and rendering its pages each build the catalog, from
-  // separately loaded copies of this module, so the scans are kept on the process.
-  var autocatalogModelScans: Map<string, ModelScan> | undefined;
-}
-
-const modelScans = (globalThis.autocatalogModelScans ??= new Map());
-
-/** One scan per repository checkout per process. */
-function modelScan(root: string, ownersWithin: string, nested: Array<string>): ModelScan {
-  const key = JSON.stringify([root, nested]);
-  const known = modelScans.get(key);
-
-  if (known) {
-    return known;
-  }
-
-  const scan = (async () => {
-    const config = architectureConfig.parse(
-      (await readOptionalResourceJson(path.join(root, '.autocatalog', 'config.json'), { root })) ??
-        {},
-    );
-
-    const { graph, errors } = await scanModelResources({
-      root,
-      // Packages below publish their own models.
-      exclude: nested,
-      service: config.service,
-      datastore: config.datastore,
-      database: config.database,
-    });
-
-    const commands = await scanCommandResources({ root, exclude: nested });
-
-    const delivery = await scanDeliveryResources({
-      root,
-      exclude: nested,
-      environment: config.environment,
-    });
-
-    const owned = resolveResourceOwnership(
-      mergeArchitectureGraphs(graph, commands.graph, delivery.graph),
-      {
-        ...config.ownership,
-        claims: [],
-        codeowners: await loadCodeowners(root, ownersWithin),
-      },
-    );
-
-    return {
-      graph: owned.graph,
-      errors: [
-        ...errors.map((error) => `data models were not scanned: ${error}`),
-        ...commands.errors.map((error) => `commands were not scanned: ${error}`),
-        ...delivery.errors.map((error) => `broker configuration was not scanned: ${error}`),
-      ],
-    };
-  })();
-
-  modelScans.set(key, scan);
-
-  return scan;
-}
-
 /** What a quarantined repository failed to compile, as the file or folder its owners would open. */
 export const failureSource = (failure: RepositoryFailure) =>
   failure.source === 'resources'
@@ -956,108 +839,6 @@ export const failureSource = (failure: RepositoryFailure) =>
               ? 'docs/'
               : `${failure.source}/ catalog`;
 
-/** An observation only adds evidence; a declaration or an owner says what the resource is. */
-const declares = (entry: CatalogResource | CatalogRelationship) => {
-  const provenance = 'ref' in entry ? entry.provenance.default : entry.provenance;
-
-  return (
-    ('owner' in entry && entry.owner !== undefined) ||
-    (provenance !== 'observed' && provenance !== 'inferred')
-  );
-};
-
-/** Everything but the evidence, with keys in one order, for comparing two definitions. */
-const withoutEvidence = ({
-  evidence: _evidence,
-  ...entry
-}: CatalogResource | CatalogRelationship) =>
-  JSON.stringify(entry, (_key, value: JsonValue) =>
-    isJsonObject(value)
-      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
-      : value,
-  );
-
-function claim(
-  declarations: Map<string, Set<string>>,
-  repository: string,
-  graph: ResourceGraph,
-  options: { declaredOnly?: boolean } = {},
-): void {
-  const entries: Array<[string, CatalogResource | CatalogRelationship]> = [
-    ...graph.resources.map((resource): [string, CatalogResource] => [
-      resourceKey(resource.ref),
-      resource,
-    ]),
-    ...graph.relationships.map((edge): [string, CatalogRelationship] => [
-      relationshipKey(edge),
-      edge,
-    ]),
-  ];
-
-  for (const [key, entry] of entries) {
-    if (options.declaredOnly && !declares(entry)) {
-      continue;
-    }
-    declarations.set(key, (declarations.get(key) ?? new Set()).add(repository));
-  }
-}
-
-/**
- * What one repository's resources.json may contribute to facts other
- * repositories declared: its runtime evidence, never a different definition
- * or owner. A contradicting declaration quarantines the fragment, as a
- * contradicting event does. The first declaration in sorted order stands.
- */
-// The first repository to declare a datastore keeps it, as for events. An
-// ownership registry could name which repository may declare which datastore.
-function guardFragment(
-  composed: ResourceGraph,
-  fragment: { repository: string; graph: ResourceGraph },
-  declarations: Map<string, Set<string>>,
-): ResourceGraph {
-  const resources = new Map(
-    composed.resources.map((resource) => [resourceKey(resource.ref), resource]),
-  );
-
-  const relationships = new Map(
-    composed.relationships.map((edge) => [relationshipKey(edge), edge]),
-  );
-
-  function guard<T extends CatalogResource | CatalogRelationship>(
-    key: string,
-    incoming: T,
-    existing: T | undefined,
-  ): T {
-    const owners = declarations.get(key);
-
-    if (!existing || !owners || owners.has(fragment.repository)) {
-      return incoming;
-    }
-
-    if (declares(incoming) && withoutEvidence(incoming) !== withoutEvidence(existing)) {
-      throw new Error(
-        `${RESOURCE_GRAPH_FILE} redefines ${key}, which ${[...owners].sort().join(', ')} declares`,
-      );
-    }
-
-    return { ...existing, evidence: incoming.evidence };
-  }
-
-  return {
-    ...fragment.graph,
-    resources: fragment.graph.resources.map((resource) => {
-      const key = resourceKey(resource.ref);
-
-      return guard(key, resource, resources.get(key));
-    }),
-    relationships: fragment.graph.relationships.map((edge) => {
-      const key = relationshipKey(edge);
-
-      return guard(key, edge, relationships.get(key));
-    }),
-  };
-}
-
 /**
  * A document breaking the frontmatter contract fails the build, as `ac docs
  * check` fails the merge, and the build says which document and why: the
@@ -1072,273 +853,6 @@ function documentsManifest(root: string, options: BuildDocsCatalogOptions): Docs
     }
     throw new Error(`${error.message}:\n  ${error.failures.join('\n  ')}`, { cause: error });
   }
-}
-
-/**
- * The catalog a site publishes: everything, or for a site with an audience,
- * only what that audience may read.
- */
-export async function buildSiteCatalog(
-  site: DocsSiteConfig,
-  options: BuildDocsCatalogOptions = {},
-): Promise<DocsCatalog> {
-  const { root, repo, repository, schemaPath, conventionsPath, audience } = site;
-
-  const catalog = await buildDocsCatalog(root, {
-    repo,
-    repository,
-    schemaPath,
-    conventionsPath,
-    ...audienceReader(audience),
-    ...options,
-  });
-
-  const published = withPageUrls(catalog);
-
-  return audience ? catalogForAudience(published) : published;
-}
-
-/**
- * Each document in the graph linked where its page is: without the repository's
- * name on a site that publishes it at the root (`atRoot`).
- */
-function withPageUrls(catalog: DocsCatalog): DocsCatalog {
-  if (!process.env.AUTOCATALOG_DOCS_ROOT_REPO) {
-    return catalog;
-  }
-
-  const resources = catalog.graph.resources.map((resource) =>
-    resource.ref.kind === 'document' && resource.url
-      ? {
-          ...resource,
-          url: `/${docPage(`${resource.ref.namespace}/${resource.ref.id}`)
-            .split('/')
-            .map(encodeURIComponent)
-            .join('/')}`,
-        }
-      : resource,
-  );
-
-  return { ...catalog, graph: { ...catalog.graph, resources } };
-}
-
-let cached: Promise<DocsCatalog> | undefined;
-
-let cachedAt = 0;
-
-/**
- * The catalog the pages are built from, as the reader a page renders for may
- * see it on a site with `access`: their documents only. Outside a request, such
- * as in `getStaticPaths`, it is what a signed-out reader may open.
- */
-export async function docsCatalog(): Promise<DocsCatalog> {
-  const catalog = await fullCatalog();
-  const view = readerView.getStore() ?? openToEveryone();
-
-  return view ? readableCatalog(catalog, view) : catalog;
-}
-
-/**
- * The guides a signed-out reader may open, from the build that tried the
- * access rule. A site with `access` whose build could not try it has none.
- */
-function openToEveryone(): ((doc: AccessDoc) => boolean) | undefined {
-  if (!process.env.AUTOCATALOG_SITE_ACCESS) {
-    return undefined;
-  }
-
-  const open = new Set(
-    z
-      .array(z.string())
-      .catch([])
-      .parse(JSON.parse(process.env.AUTOCATALOG_DOCS_OPEN ?? '[]')),
-  );
-
-  return (doc) => open.has(doc.id);
-}
-
-/** Every document, whoever is reading: for the access rule itself. */
-export function fullCatalog(): Promise<DocsCatalog> {
-  // A server build carries the catalog it was built from, so a deployment
-  // answers without the repositories beside it. See `catalogSnapshot`.
-  const snapshot = import.meta.env.AUTOCATALOG_CATALOG;
-
-  if (snapshot) {
-    cached ??= Promise.resolve<DocsCatalog>(parse(snapshot));
-
-    return cached;
-  }
-
-  // `ac site` dev: a design changed on disk since this catalog was read.
-  if (designsChangedAt() > cachedAt) {
-    cached = undefined;
-  }
-
-  if (!cached) {
-    cachedAt = Date.now();
-
-    const building = buildSiteCatalog(docsSiteConfig());
-
-    cached = building;
-
-    // A build that fails is not kept, so the next request tries again. Callers
-    // still get the rejection from `building` itself.
-    building.catch(() => {
-      if (cached === building) {
-        cached = undefined;
-      }
-    });
-  }
-
-  return cached;
-}
-
-/**
- * When a file or folder a page is built from last changed, by git. Null when
- * git cannot say, or the path sits outside the site's root, as a discovered
- * catalog does.
- */
-export function changedAt(absolute: string): string | null {
-  if (changes.has(absolute)) {
-    return changes.get(absolute) ?? null;
-  }
-
-  const { root } = docsSiteConfig();
-  const file = path.relative(root, absolute).split(path.sep).join('/');
-  const iso = !file || file.startsWith('..') ? null : lastChanged(root, file);
-
-  changes.set(absolute, iso);
-
-  return iso;
-}
-
-// A resource's page and the home page's recent list ask about the same files.
-const changes = new Map<string, string | null>();
-
-/** A file named from its repository's root, as specs, entities and data products are. */
-export function repositoryFileChangedAt(
-  catalog: Pick<DocsCatalog, 'repositoryRoots'>,
-  repository: string,
-  file: string,
-  changed = changedAt,
-): string | null {
-  const dir = catalog.repositoryRoots[repository];
-
-  return dir ? changed(path.join(dir, file)) : null;
-}
-
-/** An event's date: its committed folder's, else the file it was discovered from. */
-export function eventChangedAt(
-  catalog: Pick<DocsCatalog, 'graph' | 'repositoryRoots'>,
-  { repository, event }: CatalogEvent,
-  changed = changedAt,
-): string | null {
-  const committed = changed(event.folder.path);
-
-  if (committed) {
-    return committed;
-  }
-
-  const { domain, id } = event.frontmatter;
-
-  const file = catalog.graph.resources.find(
-    ({ ref }) =>
-      ref.kind === 'event' && ref.namespace === `${repository}/${domain}` && ref.id === id,
-  )?.source?.file;
-
-  return file ? repositoryFileChangedAt(catalog, repository, file, changed) : null;
-}
-
-// Every document page asks this question, so the answer is grouped once per
-// build rather than scanning the whole graph per render.
-const definedByRepository = new WeakMap<DocsCatalog, Map<string, Array<CatalogResource>>>();
-
-export function resourcesDefinedByRepository(
-  catalog: DocsCatalog,
-  repository: string,
-): Array<CatalogResource> {
-  let index = definedByRepository.get(catalog);
-
-  if (!index) {
-    const byKey = new Map(
-      catalog.graph.resources.map((resource) => [resourceKey(resource.ref), resource]),
-    );
-
-    index = new Map();
-
-    for (const relationship of catalog.graph.relationships) {
-      if (relationship.type !== 'defines' || relationship.from.kind !== 'repository') {
-        continue;
-      }
-      const resource = byKey.get(resourceKey(relationship.to));
-
-      if (!resource) {
-        continue;
-      }
-      const bucket = index.get(relationship.from.id);
-
-      if (bucket) {
-        bucket.push(resource);
-      } else {
-        index.set(relationship.from.id, [resource]);
-      }
-    }
-
-    definedByRepository.set(catalog, index);
-  }
-
-  return index.get(repository) ?? [];
-}
-
-export interface EventParticipants {
-  producers: Array<ShellLink>;
-  consumers: Array<ShellLink>;
-}
-
-/**
- * Who touches one event beyond what its own manifest names: Agents and Tools
- * that declare they produce or consume it, named `kind/id`, and services that
- * another repository declares consume it. None has a page of its own, so each
- * links to its entry in the Catalog, as a document about it does.
- */
-export function eventParticipants(
-  catalog: DocsCatalog,
-  repository: string,
-  event: LoadedEvent,
-): EventParticipants {
-  const namespace = `${repository}/${event.frontmatter.domain}`;
-  const out: EventParticipants = { producers: [], consumers: [] };
-  const listed = new Set(event.frontmatter.consumers);
-
-  const link = (ref: ResourceRef): ShellLink => ({
-    label: `${ref.kind}/${ref.id}`,
-    kind: 'agent',
-    href: catalogHref(ref),
-  });
-
-  const isThisEvent = (ref: { kind: string; namespace?: string; id: string }) =>
-    ref.kind === 'event' && ref.namespace === namespace && ref.id === event.frontmatter.id;
-
-  // Services produce and consume events too; those are already on the page.
-  const isAgentSystem = (ref: { kind: string }) => ref.kind === 'agent' || ref.kind === 'tool';
-
-  for (const { type, from, to } of catalog.graph.relationships) {
-    // produces runs producer → event, consumes runs event → consumer.
-    if (type === 'produces' && isThisEvent(to) && isAgentSystem(from)) {
-      out.producers.push(link(from));
-    } else if (type === 'consumes' && isThisEvent(from) && isAgentSystem(to)) {
-      out.consumers.push(link(to));
-    } else if (
-      type === 'consumes' &&
-      isThisEvent(from) &&
-      to.kind === 'service' &&
-      !listed.has(to.id)
-    ) {
-      out.consumers.push({ label: to.id, kind: 'service', href: catalogHref(to) });
-    }
-  }
-
-  return out;
 }
 
 /**

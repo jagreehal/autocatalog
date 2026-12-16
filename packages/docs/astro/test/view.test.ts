@@ -65,6 +65,22 @@ describe('listItems', () => {
     expect(items[0]!.owner).toBe('Payments');
   });
 
+  it('takes the title from the manifest, where personalisation has reached it', () => {
+    const items = listItems(
+      [{ id: 'payments-service/runbook', data: { title: 'Runbook<x-staff> (staff)</x-staff>' } }],
+      {
+        ...manifest,
+        'payments-service/runbook': {
+          ...manifest['payments-service/runbook']!,
+          title: 'Runbook',
+        },
+      },
+    );
+
+    expect(items[0]!.title).toBe('Runbook');
+    expect(items[0]!.title).not.toContain('staff');
+  });
+
   it('survives a document the index does not know about', () => {
     // A build reading a checkout the manifest predates must still render.
     const items = listItems([{ id: 'new/thing', data: { title: 'New', owner: 'Ops' } }], manifest);

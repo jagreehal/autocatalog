@@ -699,7 +699,7 @@ export async function runSite(input: RunSiteOptions): Promise<number> {
           }),
           ...(config.layouts && { AUTOCATALOG_SITE_LAYOUTS: JSON.stringify(config.layouts) }),
           ...(config.llms && { AUTOCATALOG_SITE_LLMS: 'true' }),
-          ...(config.mcp !== undefined && { AUTOCATALOG_SITE_MCP: String(config.mcp) }),
+          ...(config.mcp !== undefined && { AUTOCATALOG_SITE_MCP: JSON.stringify(config.mcp) }),
           ...(eventcatalog && { AUTOCATALOG_EVENTCATALOG: eventcatalog.embedsFile }),
           ...(opts.liveUrl && { AUTOCATALOG_DOCS_LIVE_URL: opts.liveUrl }),
           ...(opts.liveEvent && { AUTOCATALOG_DOCS_LIVE_EVENT: opts.liveEvent }),

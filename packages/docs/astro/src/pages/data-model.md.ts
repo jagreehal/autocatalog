@@ -1,6 +1,6 @@
 // A data model's page as Markdown: its fields, relations and who reads and writes it.
 import type { APIRoute, InferGetStaticPropsType } from 'astro';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 import { modelMarkdown } from '../data-models';
 import { pageUrl } from '../twins';
 

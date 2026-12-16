@@ -3,9 +3,17 @@ import {
   siteConfigSchema,
   siteAccessSchema,
   siteChatSchema,
+  siteMcpSchema,
   siteNavigationSchema,
 } from 'autocatalog-docs-core';
-import type { SiteAccessConfig, SiteChat, SiteConfig, SiteNavigation } from 'autocatalog-docs-core';
+import type {
+  SiteAccessConfig,
+  SiteChat,
+  SiteConfig,
+  SiteMcp,
+  SiteMcpAuth,
+  SiteNavigation,
+} from 'autocatalog-docs-core';
 import { z } from 'zod';
 /**
  * What the integration decided, read back by the parts Astro loads on their own.
@@ -64,8 +72,9 @@ export interface DocsSiteConfig {
   /**
    * Whether a site rendered per request serves its MCP endpoint at `/mcp`. Unset,
    * a site with `access` or an `audience` serves it, as each knows what a reader may open.
+   * `{ auth }` serves it to signed-in agents only.
    */
-  mcp: boolean | undefined;
+  mcp: SiteMcp | undefined;
   /**
    * Whether a site rendered per request lists and copies its documents for
    * agents though it has no `access` or `audience`.
@@ -105,7 +114,15 @@ export function servesMcp(
   { mcp, access, audience }: Pick<DocsSiteConfig, 'mcp' | 'access' | 'audience'>,
   output: string,
 ): boolean {
-  return output === 'server' && (mcp ?? (access !== undefined || audience !== undefined));
+  return (
+    output === 'server' &&
+    (mcp === undefined ? access !== undefined || audience !== undefined : mcp !== false)
+  );
+}
+
+/** How agents sign in to `/mcp`, when the site asks them to. */
+export function mcpAuth({ mcp }: Pick<DocsSiteConfig, 'mcp'>): SiteMcpAuth | undefined {
+  return mcp === undefined || mcp === true || mcp === false ? undefined : mcp.auth;
 }
 
 export function docsSiteConfig(): DocsSiteConfig {
@@ -138,7 +155,10 @@ export function docsSiteConfig(): DocsSiteConfig {
     audience: process.env.AUTOCATALOG_SITE_AUDIENCE || undefined,
     pageActions: process.env.AUTOCATALOG_SITE_PAGE_ACTIONS !== 'false',
     llms: process.env.AUTOCATALOG_SITE_LLMS === 'true',
-    mcp: process.env.AUTOCATALOG_SITE_MCP ? process.env.AUTOCATALOG_SITE_MCP === 'true' : undefined,
+    // `true`, `false`, or `{ "auth": … }` as JSON.
+    mcp: process.env.AUTOCATALOG_SITE_MCP
+      ? siteMcpSchema.parse(JSON.parse(process.env.AUTOCATALOG_SITE_MCP))
+      : undefined,
     // A frame keeps the site's navigation beside Scalar's own, for readers inside and out.
     apiReference:
       process.env.AUTOCATALOG_SITE_API_REFERENCE === 'full' ||

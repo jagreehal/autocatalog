@@ -4,10 +4,10 @@ import type { APIContext } from 'astro';
 import type { Doc } from 'autocatalog-docs-core';
 import { defineMiddleware } from 'astro:middleware';
 import { access, denied } from 'virtual:autocatalog-access';
-import { z } from 'zod';
 import { accessRule, SIGNED_OUT } from './access';
-import { fullCatalog } from './catalog';
-import { readerView } from './reader-view';
+import { fullCatalog } from './site-catalog';
+import { personalisedPage, readerView, teaser } from './reader-view';
+import type { ReaderView } from './reader-view';
 import { servedDoc } from './served-docs';
 
 /** Whoever the site's `reader` says is reading: a type of the site's own. */
@@ -19,24 +19,28 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // the catalog does not hold stays closed: the rule cannot see what it needs.
   const docs = new Map((await fullCatalog()).docs.map((each) => [each.id, each]));
 
-  const ruleFor = (reader: SiteReader | undefined) => {
+  const viewFor = (reader: SiteReader | undefined): ReaderView => {
     const rule = accessRule(access, reader);
+    const { personalise } = access;
 
-    return (doc: { id: string }) => {
-      const known = docs.get(doc.id);
+    return {
+      canRead: (doc: { id: string }) => {
+        const known = docs.get(doc.id);
 
-      return known !== undefined && rule(known);
+        return known !== undefined && rule(known);
+      },
+      personalise: personalise && ((text) => personalise(text, reader)),
     };
   };
 
   // A page built ahead is the same for everyone, so it shows what a signed-out
   // reader may open: its sidebar and every list of documents on it.
   if (context.isPrerendered) {
-    const canRead = ruleFor(undefined);
+    const view = viewFor(undefined);
 
-    Object.assign(context.locals, { canRead });
+    Object.assign(context.locals, { canRead: view.canRead });
 
-    return readerView.run(canRead, next);
+    return readerView.run(view, async () => personalisedPage(await next(), view));
   }
 
   // `ac site dev` views the site as one of the module's sample readers.
@@ -46,8 +50,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return viewing;
   }
 
-  const reader = viewing ? viewing.reader : await access.reader(context);
-  const canRead = ruleFor(reader);
+  // Null, as auth helpers often return for nobody, means nobody to every check after this.
+  const reader = (viewing ? viewing.reader : await access.reader(context)) ?? undefined;
+  const view = viewFor(reader);
+  const { canRead } = view;
 
   Object.assign(context.locals, { reader, canRead });
 
@@ -61,8 +67,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const doc = await servedDoc(context.url.pathname);
 
   // Every page renders as this reader may see the catalog: see `docsCatalog`.
-  const response = await readerView.run(canRead, () =>
-    doc && !canRead(doc) ? refuse(context, doc, reader) : next(),
+  // Each is theirs, listings and all; a refusal is the site's own page.
+  const response = await readerView.run(view, async () =>
+    doc && !canRead(doc) ? refuse(context, doc, reader) : personalisedPage(await next(), view),
   );
 
   // What one reader is shown is not for a shared cache to hand the next.
@@ -103,8 +110,6 @@ function viewAs(context: APIContext): Response | { name: string; reader: unknown
     : undefined;
 }
 
-const text = z.string().min(1).optional().catch(undefined);
-
 /**
  * What a closed document answers with: a 404, or with `teaser` its title and a
  * 403. Its Markdown twin answers in Markdown, as an agent asking for it reads.
@@ -116,8 +121,7 @@ async function refuse(
 ): Promise<Response> {
   await access.onDenied?.(doc, reader, context);
 
-  const title = text.parse(doc.data.title) ?? doc.id;
-  const description = text.parse(doc.data.description) ?? text.parse(doc.data.summary);
+  const { title, description } = teaser(doc);
 
   if (context.url.pathname.endsWith('.md')) {
     return denied === 'teaser'

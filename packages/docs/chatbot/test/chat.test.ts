@@ -302,3 +302,9 @@ it('takes its own instructions and tool descriptions', async () => {
   expect(system).toContain('Answer in French.');
   expect(JSON.stringify(call!.tools)).toContain('Look things up.');
 });
+
+it('excerpts the page text when its summary is empty, as personalisation can leave it', () => {
+  const page = { title: 'Claims', href: '/claims/', text: 'Claims take five days.', summary: '' };
+
+  expect(searchPages([page], 'claims')[0]?.excerpt).toBe('Claims take five days.');
+});

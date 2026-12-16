@@ -21,8 +21,8 @@ it lives, so you skip the setup a catalog usually asks for:
 - **Upkeep:** you write no service definitions or catalog entries. Each build
   reads your contracts again, so the site follows them.
 - **Hosting:** the site is a static folder that any host can serve. Deciding
-  who reads which document, the assistant and the `/mcp` endpoint answer per
-  request, so they need `"output": "server"` and a Node process.
+  who reads which document, personalising it for them, the assistant and the
+  `/mcp` endpoint answer per request, so they need `"output": "server"` and a Node process.
 - **Joining:** a team adds a GitHub topic, and one action checks its pull
   requests.
 

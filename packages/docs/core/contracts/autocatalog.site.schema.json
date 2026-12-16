@@ -282,7 +282,48 @@
       "additionalProperties": false
     },
     "mcp": {
-      "type": "boolean"
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "auth": {
+              "type": "object",
+              "properties": {
+                "authorizationServers": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uri"
+                  }
+                },
+                "resource": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "scopes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[\\u0021\\u0023-\\u005B\\u005D-\\u007E]+$"
+                  }
+                }
+              },
+              "required": [
+                "authorizationServers"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "auth"
+          ],
+          "additionalProperties": false
+        }
+      ]
     },
     "llms": {
       "type": "boolean",

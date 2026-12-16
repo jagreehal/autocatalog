@@ -4,9 +4,10 @@
 import type { APIRoute } from 'astro';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 import { docsSiteConfig } from '../config';
 import { docsMcpServer } from '../mcp';
+import { mcpSignIn, signInChallenge } from '../mcp-auth';
 
 export const prerender = false;
 
@@ -17,7 +18,8 @@ const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'POST, OPTIONS',
   'access-control-allow-headers': 'content-type, authorization, mcp-protocol-version',
-  'access-control-expose-headers': 'mcp-protocol-version',
+  // A browser client reads the sign-in challenge from WWW-Authenticate.
+  'access-control-expose-headers': 'mcp-protocol-version, www-authenticate',
 };
 
 const isPublic = () => docsSiteConfig().audience !== undefined;
@@ -41,6 +43,28 @@ const crossOrigin = (request: Request, site: string | undefined) => {
 /** What one reader is answered is not for a shared cache to hand the next. */
 const PRIVATE = { 'cache-control': 'private, no-store' };
 
+const base = () => import.meta.env.BASE_URL.replace(/\/?$/, '/');
+
+/**
+ * On a site with `mcp.auth`, the 401 that asks an agent nobody signed in to
+ * sign in; undefined on any other site.
+ */
+export function signInRequired(request: Request, site: string | undefined): Response | undefined {
+  const signIn = mcpSignIn(request, site);
+
+  if (!signIn) {
+    return undefined;
+  }
+
+  const challenge = signInChallenge(signIn, request);
+
+  for (const [name, value] of Object.entries({ ...corsHeaders(), ...PRIVATE })) {
+    challenge.headers.set(name, value);
+  }
+
+  return challenge;
+}
+
 /** One MCP request, answered from the catalog this reader may open. */
 export async function serveMcp(
   request: Request,
@@ -50,17 +74,19 @@ export async function serveMcp(
     return new Response(null, { status: 403 });
   }
 
+  // Behind a proxy, links point where agents reach the site: see `mcpSignIn`.
+  const origin = new URL(mcpSignIn(request, site)?.resource ?? request.url).origin;
+
   let server: McpServer | undefined;
 
   try {
     const site = docsSiteConfig();
-    const url = new URL(request.url);
 
     server = docsMcpServer(await docsCatalog(), {
       title: site.title,
       description: site.description,
-      origin: url.origin,
-      base: import.meta.env.BASE_URL.replace(/\/?$/, '/'),
+      origin,
+      base: base(),
     });
 
     const transport = new WebStandardStreamableHTTPServerTransport({
@@ -89,7 +115,24 @@ export async function serveMcp(
   }
 }
 
-export const POST: APIRoute = ({ request }) => serveMcp(request);
+/**
+ * One MCP POST: the 401 when `mcp.auth` is set and nobody is reading, else the
+ * tools. `locals.reader` is whoever `access.reader` returned; null or undefined
+ * means nobody.
+ */
+export function handleMcpPost(
+  request: Request,
+  locals: Pick<App.Locals, 'canRead'> & { reader?: unknown },
+): Response | Promise<Response> {
+  const signedIn = locals.reader !== undefined && locals.reader !== null;
+
+  return (
+    (signedIn ? undefined : signInRequired(request, import.meta.env.SITE)) ?? serveMcp(request)
+  );
+}
+
+// The access middleware set `reader` to whoever the site's module says this is.
+export const POST: APIRoute = ({ request, locals }) => handleMcpPost(request, locals);
 
 // Stateless: no session to stream to or end, so only POST is served.
 export const notAllowed = () =>

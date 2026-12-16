@@ -28,7 +28,8 @@ export function listItems(entries: Array<DocEntry>, manifest: DocsManifest): Arr
       return {
         id,
         repo: id.split('/')[0] ?? '',
-        title: entry.data.title,
+        // The manifest's, which is the reader's own on a personalised site.
+        title: record?.title ?? entry.data.title,
         owner: record?.owner ?? entry.data.owner ?? '',
         updated: record?.updated ?? null,
         tags: entry.data.tags ?? [],

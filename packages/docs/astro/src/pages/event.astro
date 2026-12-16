@@ -1,7 +1,8 @@
 ---
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import type { InferGetStaticPropsType } from 'astro';
-import { docsCatalog, eventChangedAt, eventParticipants } from '../catalog';
+import { docsCatalog } from '../site-catalog';
+import { eventChangedAt, eventParticipants } from '../catalog-lookups';
 import { docsSiteConfig } from '../config';
 import { domainHref } from '../domains';
 import { eventPageProps } from '../page-models';

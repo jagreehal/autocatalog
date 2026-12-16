@@ -6,7 +6,8 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import graphContract from 'autocatalog-core/contracts/graph-v1.schema.json' with { type: 'json' };
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { aboutDocument, documentsAbout } from '../src/about';
-import { buildDocsCatalog, eventParticipants, resourcesDefinedByRepository } from '../src/catalog';
+import { buildDocsCatalog } from '../src/catalog';
+import { eventParticipants, resourcesDefinedByRepository } from '../src/catalog-lookups';
 import {
   writeResourceGraph,
   architectureResource,

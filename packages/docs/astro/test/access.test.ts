@@ -5,7 +5,7 @@ import type { JsonValue } from 'autocatalog-core';
 import { expect, it, vi } from 'vitest';
 import { accessRule, defaultCanRead, readableCatalog, servedPath } from '../src/access';
 import { accessTable, closedLinks, formatAccessTable } from '../src/access-report';
-import { buildSiteCatalog } from '../src/catalog';
+import { buildSiteCatalog } from '../src/site-catalog';
 import { docsSiteConfig } from '../src/config';
 
 const doc = (access?: JsonValue) => ({

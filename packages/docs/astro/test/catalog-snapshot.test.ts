@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { stringify } from 'devalue';
 import { afterEach, expect, it, vi } from 'vitest';
-import { buildSiteCatalog } from '../src/catalog';
+import { buildSiteCatalog } from '../src/site-catalog';
 import { docsSiteConfig } from '../src/config';
 
 afterEach(() => {
@@ -27,7 +27,7 @@ it('serves the catalog a server build carries, with no repositories on disk', as
   vi.stubEnv('AUTOCATALOG_CATALOG', stringify(built));
   vi.stubEnv('AUTOCATALOG_DOCS_ROOT', root);
 
-  const { docsCatalog } = await import('../src/catalog');
+  const { docsCatalog } = await import('../src/site-catalog');
   const served = await docsCatalog();
 
   expect(served.docs.map((doc) => [doc.id, doc.data.access])).toEqual([
@@ -53,7 +53,7 @@ it('lists only what a signed-out reader may open outside a request, and the read
     vi.stubEnv('AUTOCATALOG_SITE_ACCESS', JSON.stringify({ module: 'site/access.ts' }));
     vi.stubEnv('AUTOCATALOG_DOCS_OPEN', JSON.stringify(['help/open']));
 
-    const { docsCatalog } = await import('../src/catalog');
+    const { docsCatalog } = await import('../src/site-catalog');
     const { readerView } = await import('../src/reader-view');
 
     const shared = await docsCatalog();
@@ -64,10 +64,7 @@ it('lists only what a signed-out reader may open outside a request, and the read
     expect(shared.docs.map((doc) => doc.id)).toEqual(['help/open']);
     expect(documents(shared.graph)).toEqual(['open']);
 
-    const own = await readerView.run(
-      () => true,
-      () => docsCatalog(),
-    );
+    const own = await readerView.run({ canRead: () => true }, () => docsCatalog());
 
     expect(own.docs.map((doc) => doc.id).sort()).toEqual(['help/open', 'help/paid']);
   } finally {
@@ -84,7 +81,7 @@ it('builds the catalog again after a build that failed', async () => {
     await fs.writeFile(notAFolder, '');
     vi.stubEnv('AUTOCATALOG_DOCS_ROOT', notAFolder);
 
-    const { fullCatalog } = await import('../src/catalog');
+    const { fullCatalog } = await import('../src/site-catalog');
 
     await expect(fullCatalog()).rejects.toThrow('ENOTDIR');
 

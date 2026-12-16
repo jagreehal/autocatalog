@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 import { getCollection } from 'astro:content';
 import { apiPath, apiSummary, apiTitle } from '../apis';
 import { readableCatalog } from '../access';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 import { eventPath } from '../event-path';
 import { docsSiteConfig } from '../config';
 import { renderLlmsTxt } from '../llms';
