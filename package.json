@@ -55,7 +55,7 @@
     "@playwright/test": "^1.64.0",
     "@shadcn/lint": "0.2.5",
     "@typescript/native": "npm:typescript@7.0.2",
-    "auto-anti-slop": "0.1.0",
+    "auto-anti-slop": "0.3.1",
     "executable-stories-playwright": "8.11.0",
     "executable-stories-vitest": "8.10.2",
     "oxlint": "1.94.0",

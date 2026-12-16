@@ -1,6 +1,6 @@
 import { queryWords, rankPages } from 'autocatalog-chatbot';
 import type { ChatFound } from 'autocatalog-chatbot';
-import { docsCatalog } from './catalog';
+import { docsCatalog } from './site-catalog';
 import { chatPages } from './chat';
 
 /** A query is cut to this many characters. */

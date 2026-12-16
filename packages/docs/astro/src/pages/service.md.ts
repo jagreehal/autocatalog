@@ -2,7 +2,7 @@
 // linked to its own twin.
 import type { APIRoute, InferGetStaticPropsType } from 'astro';
 import { catalogServices } from '../apis';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 import { eventsForService } from '../event-path';
 import { serviceBasis, serviceFacts } from '../page-models';
 import { pageUrl, serviceTwin } from '../twins';

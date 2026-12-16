@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 
 export const GET: APIRoute = async () => {
   const catalog = await docsCatalog();

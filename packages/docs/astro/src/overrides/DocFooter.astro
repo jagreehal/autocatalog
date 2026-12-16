@@ -2,7 +2,8 @@
 import Default from '@astrojs/starlight/components/Footer.astro';
 import { z } from 'astro/zod';
 import { aboutDocument } from '../about';
-import { docsCatalog, resourcesDefinedByRepository } from '../catalog';
+import { docsCatalog } from '../site-catalog';
+import { resourcesDefinedByRepository } from '../catalog-lookups';
 import { chatPanel } from 'virtual:autocatalog-docs-build';
 import { docsSiteConfig } from '../config';
 import { SiteChat } from '../ui/overrides/SiteChat';

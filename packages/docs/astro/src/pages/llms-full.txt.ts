@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { readableCatalog } from '../access';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 import { docsSiteConfig } from '../config';
 import { modelMarkdown } from '../data-models';
 import { eventPath } from '../event-path';

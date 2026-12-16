@@ -348,7 +348,9 @@ export function plainText(text: string): string {
 const EXCERPT = 160;
 
 const found = (page: ChatPage): ChatFound => {
-  const text = page.summary ?? plainText(page.text);
+  // A summary personalisation emptied says nothing; the page's text does.
+  const text =
+    page.summary === undefined || page.summary === '' ? plainText(page.text) : page.summary;
 
   return {
     title: page.title,

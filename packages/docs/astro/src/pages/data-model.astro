@@ -2,7 +2,8 @@
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import type { InferGetStaticPropsType } from 'astro';
 import path from 'node:path';
-import { changedAt, docsCatalog } from '../catalog';
+import { changedAt } from '../catalog-lookups';
+import { docsCatalog } from '../site-catalog';
 import { docsSiteConfig } from '../config';
 import { dataModelPageProps, modelDescription, modelPath, modelTitle } from '../data-models';
 import { setLastChanged, setPageHeader, withMarkdownCopy } from '../shell';

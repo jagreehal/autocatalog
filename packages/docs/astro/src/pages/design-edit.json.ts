@@ -2,7 +2,7 @@ import { Model, validateModel } from '@eventcatalog/visualiser/model';
 import type { APIRoute } from 'astro';
 import { studioModelSchema } from 'autocatalog-docs-core';
 import { z } from 'zod';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 import {
   checkDesign,
   editableDesign,

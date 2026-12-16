@@ -1,7 +1,7 @@
 // The contract itself at a stable URL, for a consumer's codegen or an agent,
 // beside the page that explains it.
 import type { APIRoute, InferGetStaticPropsType } from 'astro';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 
 export async function getStaticPaths() {
   const catalog = await docsCatalog();

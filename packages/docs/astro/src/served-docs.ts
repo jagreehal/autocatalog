@@ -1,6 +1,6 @@
 import type { Doc } from 'autocatalog-docs-core';
 import { servedPath } from './access';
-import { fullCatalog } from './catalog';
+import { fullCatalog } from './site-catalog';
 import { docHref } from './ui/lib/docs';
 
 /**

@@ -1,7 +1,7 @@
 // The event page as Markdown, beside the HTML: the contract, its narrative and
 // its schema in one file an agent can read or cite.
 import type { APIRoute, InferGetStaticPropsType } from 'astro';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 import { eventPath } from '../event-path';
 import { eventSource, eventTwin, pageUrl } from '../twins';
 

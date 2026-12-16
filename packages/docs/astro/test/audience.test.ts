@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
 import { noDocumentsWarning, publicApiDocument } from '../src/audience';
-import { buildSiteCatalog } from '../src/catalog';
+import { buildSiteCatalog } from '../src/site-catalog';
 import { chatPages } from '../src/chat';
 import { docsSiteConfig } from '../src/config';
 

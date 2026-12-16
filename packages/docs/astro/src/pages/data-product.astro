@@ -1,7 +1,8 @@
 ---
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import type { InferGetStaticPropsType } from 'astro';
-import { docsCatalog, repositoryFileChangedAt } from '../catalog';
+import { docsCatalog } from '../site-catalog';
+import { repositoryFileChangedAt } from '../catalog-lookups';
 import { setLastChanged } from '../shell';
 import { dataProductPageProps } from '../model';
 import { eventPages, servicePages } from '../page-models';
@@ -29,7 +30,7 @@ const page = await dataProductPageProps(product, catalog, base, {
   eventPages: eventPages(catalog),
 });
 
-setLastChanged(Astro.locals, repositoryFileChangedAt(catalog, product.repository, product.file));
+setLastChanged(Astro.locals, repositoryFileChangedAt(catalog, product));
 ---
 
 <StarlightPage

@@ -1,7 +1,8 @@
 ---
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import type { InferGetStaticPropsType } from 'astro';
-import { docsCatalog, repositoryFileChangedAt } from '../catalog';
+import { docsCatalog } from '../site-catalog';
+import { repositoryFileChangedAt } from '../catalog-lookups';
 import { setLastChanged, setPageHeader } from '../shell';
 import { specificationPageProps } from '../specifications';
 import { SpecificationPage } from '../ui/pages/SpecificationPage';
@@ -29,7 +30,7 @@ setPageHeader(Astro.locals, {
   actions: [{ label: 'Download', href: page.downloadHref, icon: 'braces' }],
 });
 
-setLastChanged(Astro.locals, repositoryFileChangedAt(catalog, spec.repository, spec.file));
+setLastChanged(Astro.locals, repositoryFileChangedAt(catalog, spec));
 ---
 
 <StarlightPage

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { apiPath, apiTitle } from './apis';
-import { changedAt, eventChangedAt, repositoryFileChangedAt } from './catalog';
+import { changedAt, eventChangedAt, repositoryFileChangedAt } from './catalog-lookups';
 import type { DocsCatalog } from './catalog';
 import { modelPath, modelTitle } from './data-models';
 import { eventPath } from './event-path';
@@ -29,7 +29,7 @@ export function recentChanges(
   limit = RECENT_SIZE,
 ): Array<RecentChange> {
   const inRepository = (repository: string, file: string) =>
-    repositoryFileChangedAt(catalog, repository, file, changed);
+    repositoryFileChangedAt(catalog, { repository, file }, changed);
 
   const all: Array<Omit<RecentChange, 'updated'> & { updated: string | null }> = [
     ...documents.map((doc) => ({

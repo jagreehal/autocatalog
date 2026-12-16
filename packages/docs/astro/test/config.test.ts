@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { docsSiteConfig, servesDocumentCopies, servesMcp } from '../src/config';
+import { docsSiteConfig, mcpAuth, servesDocumentCopies, servesMcp } from '../src/config';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -36,6 +36,10 @@ describe('apiReference', () => {
   });
 });
 
+/** `mcp` with sign-in asking for these scopes, as the build passes it. */
+const withScopes = (scopes: Array<string>) =>
+  JSON.stringify({ auth: { authorizationServers: ['https://auth.example.com'], scopes } });
+
 describe('mcp', () => {
   const access = { module: 'site/access.ts' };
 
@@ -64,6 +68,31 @@ describe('mcp', () => {
 
     vi.stubEnv('AUTOCATALOG_SITE_MCP', 'false');
     expect(docsSiteConfig().mcp).toBe(false);
+  });
+
+  it('serves /mcp to signed-in agents when the site names an authorization server', () => {
+    const auth = { authorizationServers: ['https://auth.example.com'] };
+
+    vi.stubEnv('AUTOCATALOG_SITE_MCP', JSON.stringify({ auth }));
+
+    const config = docsSiteConfig();
+
+    expect(mcpAuth(config)).toEqual(auth);
+    expect(servesMcp({ ...config, access, audience: undefined }, 'server')).toBe(true);
+    expect(mcpAuth({ mcp: true })).toBeUndefined();
+
+    vi.stubEnv('AUTOCATALOG_SITE_MCP', JSON.stringify({ auth: { authorizationServers: [] } }));
+    expect(() => docsSiteConfig()).toThrow('Too small');
+  });
+
+  it('refuses a scope that could not sit in a WWW-Authenticate header', () => {
+    vi.stubEnv('AUTOCATALOG_SITE_MCP', withScopes(['docs:read', 'api://acme/docs.read']));
+    expect(mcpAuth(docsSiteConfig())?.scopes).toEqual(['docs:read', 'api://acme/docs.read']);
+
+    for (const bad of ['docs\nread', 'docs read', 'say "hi"', String.raw`back\slash`, '']) {
+      vi.stubEnv('AUTOCATALOG_SITE_MCP', withScopes([bad]));
+      expect(() => docsSiteConfig()).toThrow('not an OAuth scope token');
+    }
   });
 });
 

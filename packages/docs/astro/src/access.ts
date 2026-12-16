@@ -31,6 +31,18 @@ export interface SiteAccess<Reader = AccessReader> {
    */
   readers?: Readonly<Record<string, Reader>> | undefined;
   /**
+   * A document's text as this reader should read it: their name or settings in
+   * place of generic words, and parts meant for other readers taken out. Given
+   * the Markdown of its twin, `llms-full.txt`, MCP and the assistant, each text
+   * field of its frontmatter (such as `summary`), and the HTML of every page, so
+   * write it for all of them, such as by replacing your own tags. Labels the
+   * site's own configuration sets, such as its sections, are not documents and
+   * are not given to it.
+   * Runs on the server, so what it takes out never reaches the reader. One that
+   * throws fails the request rather than send the text unchanged.
+   */
+  personalise?: ((text: string, reader: Reader | undefined) => string) | undefined;
+  /**
    * Told each time a reader is refused a document, before the refusal is sent:
    * for analytics, such as which features readers try to open.
    */

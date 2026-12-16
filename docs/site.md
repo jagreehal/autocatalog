@@ -1026,7 +1026,31 @@ claude mcp add --transport http acme-docs https://developers.acme.com/mcp
 ```
 
 `"mcp": false` leaves it out, and `"mcp": true` serves it on any server site
-(see [per-request pages](#per-request-pages)). A static site has no endpoint;
+(see [per-request pages](#per-request-pages)).
+
+To answer each agent as the person using it, name the server that signs
+your readers in:
+
+```json
+{
+  "output": "server",
+  "access": { "module": "./site/access.ts" },
+  "mcp": {
+    "auth": { "authorizationServers": ["https://app.example.com"], "scopes": ["docs:read"] }
+  }
+}
+```
+
+`/mcp` then answers an agent nobody signed in to with a `401` whose
+`WWW-Authenticate` names `/.well-known/oauth-protected-resource/mcp` under the
+site's base path (`/catalog/.well-known/…` for a site at `/catalog/`), and that
+document names the server. Claude, ChatGPT and other clients that follow the
+MCP authorization spec sign the person in there and come back with a token.
+Your `access.reader` checks the token in the `Authorization` header, and
+whoever it returns is the reader: the agent reads what that person may open,
+[personalised](#personalised-documents) as their pages are. Without a reader,
+the agent gets the `401` again. Behind a proxy, set `resource` to the address
+agents connect to; the challenge, the metadata and the links in each answer use it. A static site has no endpoint;
 `llms.txt` and each `openapi.json` remain for agents that read files.
 
 A site for an audience answers `/mcp` from any origin, so browser-based clients
@@ -1232,6 +1256,40 @@ The rule keeps a document closed when its frontmatter's `access:` cannot be
 read, and when `canRead` throws. Each response that depends on the reader is
 sent with `Cache-Control: private`, unless your code sets its own.
 
+### Personalised documents
+
+`personalise(text, reader)` beside `reader` turns a document into that reader's
+own: their name or settings in place of generic words, and the parts meant for
+other readers taken out. Write tags of your own in the Markdown and replace them:
+
+```ts
+export default {
+  reader,
+  personalise: (text, reader) =>
+    text
+      .replaceAll(
+        /<acme-value name="(\w+)">(.*?)<\/acme-value>/g,
+        (_, name, fallback) => reader?.settings[name] ?? fallback,
+      )
+      .replaceAll(/<acme-needs role="(\w+)">([\s\S]*?)<\/acme-needs>/g, (_, role, inner) =>
+        reader?.role === role ? inner : '',
+      ),
+} satisfies SiteAccess<Reader>;
+```
+
+It runs on the server, on every copy of a document. Pages get it as HTML: the
+document's own page, and any page that lists it. The Markdown twin,
+`llms-full.txt`, `/mcp` and the assistant get it as Markdown, along with each
+text field of the frontmatter, such as `summary`, and the title listings show.
+A reader refused a `teaser` sees its title and description personalised too.
+Labels from the site's own configuration, such as its sections, read the same
+for everyone.
+
+What it takes out stays on the server. "On this page" follows the page each
+reader gets: it drops an entry whose heading the callback removed, with its
+subheadings, and labels the rest as their headings now read. A callback that
+throws fails the request.
+
 What `reader` returns is `Astro.locals.reader` on every page, and is there for
 your own middleware, which runs after it. `Astro.locals.canRead(doc)` applies
 the rule in a page of your own, to any document with its `id`, such as an entry
@@ -1248,7 +1306,8 @@ declare namespace App {
 ```
 
 Pages built ahead, such as the graph, the owners and the flows, are the same for
-everyone, so they list only the documents a signed-out reader may open.
+everyone, so they list only the documents a signed-out reader may open, and are
+personalised for a signed-out reader when they are built.
 
 ## One repository at the root
 

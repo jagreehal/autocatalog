@@ -1,5 +1,5 @@
-import type { APIRoute } from 'astro';
-import { docsCatalog } from './catalog';
+import type { APIContext, APIRoute } from 'astro';
+import { docsCatalog } from './site-catalog';
 import type { DocProps } from './paths';
 import { docTwin, pageUrl } from './twins';
 import { docPage, entryId } from './ui/lib/docs';
@@ -10,19 +10,29 @@ import { docPage, entryId } from './ui/lib/docs';
  * the `.md` URL offers it. Per request, the access rule decides, whatever path
  * reached it.
  */
-export const docTwinRoute: APIRoute<Partial<DocProps>> = async ({
+export const docTwinRoute: APIRoute<Partial<DocProps>> = (context) => serveDocTwin(context);
+
+/** What the twin reads of a request. */
+export type DocTwinRequest = Pick<APIContext<Partial<DocProps>>, 'props' | 'params' | 'site'> & {
+  locals: Pick<App.Locals, 'canRead'>;
+};
+
+export async function serveDocTwin({
   props,
   params,
   site,
   locals,
-}) => {
+}: DocTwinRequest): Promise<Response> {
   const catalog = await docsCatalog();
 
-  const doc =
-    props.doc ??
-    catalog.docs.find(
-      (each) => entryId(each.id) === params.slug || docPage(each.id) === params.slug,
-    );
+  // Always the catalog's copy, which is this reader's own: see `docsCatalog`.
+  const wanted = props.doc?.id;
+
+  const doc = catalog.docs.find((each) =>
+    wanted === undefined
+      ? entryId(each.id) === params.slug || docPage(each.id) === params.slug
+      : each.id === wanted,
+  );
 
   if (!doc || (locals.canRead && !locals.canRead(doc))) {
     return new Response('Not found\n', {
@@ -36,4 +46,4 @@ export const docTwinRoute: APIRoute<Partial<DocProps>> = async ({
   return new Response(docTwin(doc, catalog.manifest, pageUrl(site, base, `${docPage(doc.id)}/`)), {
     headers: { 'content-type': 'text/markdown; charset=utf-8' },
   });
-};
+}

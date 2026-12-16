@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { docsCatalog } from '../catalog';
+import { docsCatalog } from '../site-catalog';
 import { catalogMeta } from '../catalog-meta';
 import { docsSiteConfig } from '../config';
 

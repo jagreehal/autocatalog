@@ -2,7 +2,8 @@
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import type { InferGetStaticPropsType } from 'astro';
 import { apiDescription, apiPageProps, apiPath, apiTitle, servicesForApi } from '../apis';
-import { docsCatalog, repositoryFileChangedAt } from '../catalog';
+import { docsCatalog } from '../site-catalog';
+import { repositoryFileChangedAt } from '../catalog-lookups';
 import { docsSiteConfig } from '../config';
 import { setLastChanged, setPageHeader } from '../shell';
 import { ApiPage } from '../ui/pages/ApiPage';
@@ -36,7 +37,7 @@ const page = outside
   ? apiPageProps(api, [], base, true)
   : apiPageProps(api, servicesForApi(api, catalog.events), base);
 
-setLastChanged(Astro.locals, repositoryFileChangedAt(catalog, api.repository, api.file));
+setLastChanged(Astro.locals, repositoryFileChangedAt(catalog, api));
 
 setPageHeader(Astro.locals, {
   actions: [{ label: 'View openapi.json', href: page.specHref, icon: 'braces' }],
